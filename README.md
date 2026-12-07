@@ -16,6 +16,8 @@ your-repo/.github/workflows/            GemsForge/.github/.github/workflows/
 
 Repository-specific build and test workflows (`ci.yml`, `console-checks.yml`, `database-validation.yml`, …) stay in their own repositories.
 
+Cloudflare Worker sites (client websites) can also install a second, opt-in set of callers. See [Cloudflare site lifecycle](#cloudflare-site-lifecycle).
+
 ## Versioning
 
 Callers use `@v1`, a moving tag.
@@ -60,6 +62,36 @@ scripts/bootstrap-project-board.sh GemsForge/<repo> <project-number> ~/GitReposi
 
 New repositories created from [`GemsForge/repo-template`](https://github.com/GemsForge/repo-template) already include the callers.
 
+## Cloudflare site lifecycle
+
+The same story → `staging` → release PR → `master` lifecycle the tax client platform uses, as reusable workflows any Cloudflare Worker site can call. Nothing client-specific is in the workflows or the callers: each client's Worker, database, bucket and host live in GitHub environments.
+
+```text
+your-site/.github/workflows/            GemsForge/.github/.github/workflows/
+  site-checks.yml        ───uses──▶       node-checks.yml               (PRs, pushes to staging and master)
+  deploy-staging.yml     ───uses──▶       cloudflare-worker-deploy.yml  (push to staging, or Run workflow)
+  deploy-production.yml  ───uses──▶       cloudflare-worker-deploy.yml  (push to master, behind two gates)
+  site-smoke.yml         ───uses──▶       cloudflare-smoke.yml          (Run workflow)
+                                          + scripts/cloudflare/render-wrangler.mjs, smoke.mjs
+```
+
+Install them with `scripts/install-callers.sh --cloudflare-site <checkout>`, then edit only the `with:` values (test and check commands, smoke paths). A second run keeps your edited copies.
+
+A deploy runs three jobs. **Guard** (no environment, no secrets) refuses a run whose GitHub environment isn't `<target>` or `<client>-<target>`, and any production run from a ref other than `master`, so a manual staging run can never reach a live site. **Test** (no environment, no secrets) installs and runs the test and check commands. **Deploy** enters the environment: confirm its settings, install, build, render a temporary Wrangler config (`workers_dev: false`, `keep_vars: true`, no routes or vars, so dashboard-managed routes, variables and secrets survive; resource names validated), apply pending D1 migrations, deploy with Wrangler 4, then smoke-check `https://SITE_HOST`. It stops at the first failure.
+
+| Setting | Kind | Where |
+| --- | --- | --- |
+| `CF_STAGING_DEPLOY_ENABLED` | variable | repository; `true` turns on staging deploys |
+| `CF_PRODUCTION_DEPLOY_ENABLED`, `CF_PRODUCTION_ASSETS_READY` | variable | repository; both `true` turn on production deploys |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | secret | each environment |
+| `CF_D1_DATABASE_ID` | secret | each environment, when the Wrangler config declares D1 |
+| `CF_WORKER_NAME`, `SITE_HOST` | variable | each environment |
+| `CF_D1_DATABASE_NAME` | variable | each environment, with D1 |
+| `CF_R2_BUCKET_NAME`, `CF_R2_BINDING` | variable | each environment, optional (binding defaults to `MEDIA`) |
+| `SMOKE_FORBIDDEN_TEXT` | variable | each environment, optional: template placeholder text the homepage must not show (use it on production) |
+
+The callers pass `secrets: inherit` because environment secrets can only be read by the job that enters the environment, which is the shared job. Because every client's token passes through `@v1`, protect `v*` tags in this repository (Settings → Rules → Rulesets → a tag ruleset that restricts updates and deletions to admins). Per-client setup, first-deploy checklist and rollback: [Cloudflare site lifecycle runbook](https://github.com/GemsForge/platform/blob/staging/standards/cloudflare-site-lifecycle.md) in GemsForge/platform.
+
 ## Branch protection check names
 
 Reusable-workflow checks are reported as `<caller job> / <job name>`:
@@ -80,6 +112,7 @@ Update a repository's protection rules when migrating it, because the old names 
    ```sh
    node --test .github/tests/sync-issue-workflow.test.cjs
    node --test scripts/commit-policy.test.mjs
+   node --test scripts/cloudflare/cloudflare.test.mjs
    ```
 3. Merge, then move `v1` (or cut `v2` for breaking changes).
 
@@ -100,4 +133,6 @@ Update a repository's protection rules when migrating it, because the old names 
 | `scripts/install-callers.sh` | Install or refresh callers in a repository |
 | `scripts/bootstrap-project-board.sh` | Connect a repository to a Project board |
 | `templates/workflows/` | The caller files every repository uses |
+| `templates/cloudflare-site/` | Opt-in callers for Cloudflare Worker sites |
+| `scripts/cloudflare/` | Deploy-config renderer and smoke check used by the Cloudflare workflows, with tests |
 | `labels.json` | Shared label catalog |
