@@ -1,0 +1,207 @@
+name: Deploy Cloudflare Worker site
+
+# Reusable. Test, configure, migrate, deploy and smoke-check one Cloudflare
+# Worker site in one GitHub environment. The same file serves staging and
+# production and any number of clients: everything client-specific lives in the
+# GitHub environment, never in the calling repository.
+#
+# The calling job must pass `secrets: inherit` so this job can read the
+# environment's secrets. Production gates (CF_PRODUCTION_DEPLOY_ENABLED,
+# CF_PRODUCTION_ASSETS_READY) are repository variables checked in the CALLER's
+# job `if:`, because a job condition runs before any environment is entered.
+#
+# Environment settings read here:
+#   secrets   CLOUDFLARE_API_TOKEN   Workers Scripts: Edit + D1: Edit, one account only
+#             CLOUDFLARE_ACCOUNT_ID
+#             CF_D1_DATABASE_ID      only when wrangler config declares a D1 database
+#   variables CF_WORKER_NAME, SITE_HOST
+#             CF_D1_DATABASE_NAME    only with D1
+#             CF_R2_BUCKET_NAME      optional; CF_R2_BINDING optional (default MEDIA)
+#             SMOKE_FORBIDDEN_TEXT   optional; placeholder text the homepage must not show
+#
+# Steps stop at the first failure. If only the smoke check fails, the new
+# version is already live: check the site and roll back in Cloudflare.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub environment holding this site's settings (e.g. staging, production, acme-production)
+        type: string
+        required: true
+      target:
+        description: Name used for the generated config file and messages (e.g. staging, production)
+        type: string
+        required: true
+      node-version:
+        type: string
+        default: "22"
+      cache:
+        description: setup-node package-manager cache, or blank for none
+        type: string
+        default: npm
+      install-command:
+        type: string
+        default: npm ci
+      test-command:
+        description: Runs before anything in Cloudflare changes; blank skips (not recommended)
+        type: string
+        default: npm test
+      check-command:
+        description: Lint, type check and build; blank skips
+        type: string
+        default: ""
+      build-command:
+        description: Extra build step before deploy, if check-command does not build; blank skips
+        type: string
+        default: ""
+      wrangler-config:
+        description: Committed template Wrangler config
+        type: string
+        default: wrangler.jsonc
+      apply-migrations:
+        description: Apply pending remote D1 migrations before deploying (only when the config has D1)
+        type: boolean
+        default: true
+      smoke-json-paths:
+        description: Comma-separated paths that must return 2xx JSON
+        type: string
+        default: ""
+      smoke-denied-paths:
+        description: Comma-separated paths that must refuse unsigned requests (302/401/403)
+        type: string
+        default: ""
+      smoke-command:
+        description: Extra repository smoke command, run after the shared checks with SITE_HOST and SMOKE_BASE_URL set; blank skips
+        type: string
+        default: ""
+    outputs:
+      url:
+        description: The smoke-checked site URL
+        value: ${{ jobs.deploy.outputs.url }}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://${{ vars.SITE_HOST }}
+    concurrency:
+      group: cloudflare-${{ inputs.environment }}
+      cancel-in-progress: false
+    outputs:
+      url: https://${{ vars.SITE_HOST }}
+    env:
+      CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
+      CF_D1_DATABASE_NAME: ${{ vars.CF_D1_DATABASE_NAME }}
+      CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
+      CF_R2_BUCKET_NAME: ${{ vars.CF_R2_BUCKET_NAME }}
+      CF_R2_BINDING: ${{ vars.CF_R2_BINDING }}
+      SITE_HOST: ${{ vars.SITE_HOST }}
+      SMOKE_BASE_URL: https://${{ vars.SITE_HOST }}
+      SMOKE_FORBIDDEN_TEXT: ${{ vars.SMOKE_FORBIDDEN_TEXT }}
+      SMOKE_JSON_PATHS: ${{ inputs.smoke-json-paths }}
+      SMOKE_DENIED_PATHS: ${{ inputs.smoke-denied-paths }}
+    steps:
+      - name: Check out the selected ref
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Confirm the environment is configured
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          missing=""
+          [ "$HAS_TOKEN" = "true" ] || missing="$missing CLOUDFLARE_API_TOKEN(secret)"
+          [ "$HAS_ACCOUNT" = "true" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID(secret)"
+          [ -n "$CF_WORKER_NAME" ] || missing="$missing CF_WORKER_NAME(variable)"
+          [ -n "$SITE_HOST" ] || missing="$missing SITE_HOST(variable)"
+          if [ -n "$missing" ]; then
+            echo "::error::GitHub environment '$ENVIRONMENT' is missing:$missing"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: ${{ inputs.cache }}
+
+      - name: Install dependencies
+        run: ${{ inputs.install-command }}
+
+      - name: Run tests before deploying
+        if: inputs.test-command != ''
+        run: ${{ inputs.test-command }}
+
+      - name: Run checks before deploying
+        if: inputs.check-command != ''
+        run: ${{ inputs.check-command }}
+
+      - name: Build
+        if: inputs.build-command != ''
+        run: ${{ inputs.build-command }}
+
+      # Checked out after the tests so the caller's test runner never picks it up.
+      - name: Check out shared deploy scripts
+        uses: actions/checkout@v7
+        with:
+          repository: GemsForge/.github
+          ref: ${{ github.job_workflow_sha }}
+          path: .gemsforge-shared
+          persist-credentials: false
+          sparse-checkout: scripts/cloudflare
+
+      - name: Generate deploy config from environment settings
+        id: config
+        env:
+          TARGET: ${{ inputs.target }}
+          WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
+        run: node .gemsforge-shared/scripts/cloudflare/render-wrangler.mjs --target "$TARGET" --config "$WRANGLER_CONFIG"
+
+      - name: Apply pending D1 migrations
+        if: inputs.apply-migrations && steps.config.outputs.has-d1 == 'true'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: d1 migrations apply ${{ steps.config.outputs.d1-name }} --remote --config ${{ steps.config.outputs.config }}
+
+      - name: Deploy the Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: deploy --config ${{ steps.config.outputs.config }}
+
+      - name: Run shared smoke checks
+        run: node .gemsforge-shared/scripts/cloudflare/smoke.mjs
+
+      - name: Run repository smoke checks
+        if: inputs.smoke-command != ''
+        run: ${{ inputs.smoke-command }}
+
+      - name: Summarize
+        if: always()
+        env:
+          TARGET: ${{ inputs.target }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          REF: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "### $TARGET deploy: $STATUS"
+            echo "- Environment: \`$ENVIRONMENT\`"
+            echo "- Ref: \`$REF\` (\`${SHA:0:7}\`)"
+            echo "- Site: https://$SITE_HOST"
+            echo "- Rollback: Cloudflare → Workers → \`$CF_WORKER_NAME\` → Deployments. D1 migrations are not undone."
+          } >> "$GITHUB_STEP_SUMMARY"

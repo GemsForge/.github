@@ -1,0 +1,27 @@
+# Installed from GemsForge/.github templates/cloudflare-site. Edit only the
+# `with:` values for this repository; the logic lives in the shared workflow.
+name: Site smoke checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose SITE_HOST to check
+        type: environment
+        default: staging
+      base-url:
+        description: Optional HTTPS origin; must match the environment's SITE_HOST
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    uses: GemsForge/.github/.github/workflows/cloudflare-smoke.yml@v1
+    with:
+      environment: ${{ inputs.environment }}
+      base-url: ${{ inputs.base-url }}
+      smoke-json-paths: ""       # keep identical to the deploy workflows
+      smoke-denied-paths: ""

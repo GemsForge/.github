@@ -1,0 +1,36 @@
+# Installed from GemsForge/.github templates/cloudflare-site. Edit only the
+# `with:` values for this repository; the logic lives in the shared workflow.
+# Client values live in the GitHub environment, never in this file.
+name: Deploy production
+
+on:
+  # Merging a release PR into master deploys production.
+  push:
+    branches: [master]
+  # Manual run on master: redeploy, or deploy another client's production
+  # environment from the same commit.
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Production environment to deploy to
+        type: environment
+        default: production
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Both gates are REPOSITORY variables: a job condition runs before the
+    # environment is entered, so environment-level values are not visible here.
+    if: ${{ github.ref == 'refs/heads/master' && vars.CF_PRODUCTION_DEPLOY_ENABLED == 'true' && vars.CF_PRODUCTION_ASSETS_READY == 'true' }}
+    uses: GemsForge/.github/.github/workflows/cloudflare-worker-deploy.yml@v1
+    with:
+      environment: ${{ inputs.environment || 'production' }}
+      target: production
+      test-command: npm test
+      check-command: ""          # keep identical to deploy-staging.yml
+      smoke-json-paths: ""
+      smoke-denied-paths: ""
+      smoke-command: ""
+    secrets: inherit

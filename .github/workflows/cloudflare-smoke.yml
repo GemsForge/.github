@@ -1,0 +1,74 @@
+name: Cloudflare site smoke checks
+
+# Reusable. Smoke-check a deployed site on demand, without deploying. Reads
+# SITE_HOST (and optional SMOKE_FORBIDDEN_TEXT) from the GitHub environment and
+# refuses to call any other host.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      base-url:
+        description: HTTPS origin to check; blank uses https://SITE_HOST
+        type: string
+        default: ""
+      node-version:
+        type: string
+        default: "22"
+      smoke-json-paths:
+        type: string
+        default: ""
+      smoke-denied-paths:
+        type: string
+        default: ""
+      smoke-command:
+        description: Extra repository smoke command (needs a checkout of the calling repository and its install-command)
+        type: string
+        default: ""
+      install-command:
+        description: Only used with smoke-command; blank skips
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    env:
+      SITE_HOST: ${{ vars.SITE_HOST }}
+      SMOKE_BASE_URL: ${{ inputs.base-url || format('https://{0}', vars.SITE_HOST) }}
+      SMOKE_FORBIDDEN_TEXT: ${{ vars.SMOKE_FORBIDDEN_TEXT }}
+      SMOKE_JSON_PATHS: ${{ inputs.smoke-json-paths }}
+      SMOKE_DENIED_PATHS: ${{ inputs.smoke-denied-paths }}
+    steps:
+      - name: Check out the calling repository
+        if: inputs.smoke-command != ''
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out shared smoke script
+        uses: actions/checkout@v7
+        with:
+          repository: GemsForge/.github
+          ref: ${{ github.job_workflow_sha }}
+          path: .gemsforge-shared
+          persist-credentials: false
+          sparse-checkout: scripts/cloudflare
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: Install dependencies
+        if: inputs.smoke-command != '' && inputs.install-command != ''
+        run: ${{ inputs.install-command }}
+      - name: Run shared smoke checks
+        run: node .gemsforge-shared/scripts/cloudflare/smoke.mjs
+      - name: Run repository smoke checks
+        if: inputs.smoke-command != ''
+        run: ${{ inputs.smoke-command }}

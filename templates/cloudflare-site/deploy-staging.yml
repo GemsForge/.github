@@ -1,0 +1,36 @@
+# Installed from GemsForge/.github templates/cloudflare-site. Edit only the
+# `with:` values for this repository; the logic lives in the shared workflow.
+# Client values live in the GitHub environment, never in this file.
+name: Deploy staging
+
+on:
+  # Every merge into staging updates the staging site.
+  push:
+    branches: [staging]
+  # Manual run: put any branch on staging (or another client's staging
+  # environment) to try it before merging.
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Staging environment to deploy to
+        type: environment
+        default: staging
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Off until the repository variable CF_STAGING_DEPLOY_ENABLED is "true",
+    # so a new repository from the template never deploys before it is set up.
+    if: ${{ vars.CF_STAGING_DEPLOY_ENABLED == 'true' }}
+    uses: GemsForge/.github/.github/workflows/cloudflare-worker-deploy.yml@v1
+    with:
+      environment: ${{ inputs.environment || 'staging' }}
+      target: staging
+      test-command: npm test
+      check-command: ""          # e.g. npm run check
+      smoke-json-paths: ""       # e.g. /api/settings,/api/content
+      smoke-denied-paths: ""     # e.g. /api/admin/me
+      smoke-command: ""          # e.g. node scripts/smoke-staging.ts
+    secrets: inherit

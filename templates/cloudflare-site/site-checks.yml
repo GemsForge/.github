@@ -1,0 +1,18 @@
+# Installed from GemsForge/.github templates/cloudflare-site. Edit only the
+# `with:` values for this repository; the logic lives in the shared workflow.
+name: Site checks
+
+on:
+  pull_request:
+  push:
+    branches: [staging, master]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: GemsForge/.github/.github/workflows/node-checks.yml@v1
+    with:
+      test-command: npm test
+      check-command: ""          # e.g. npm run check (lint, types, build)
