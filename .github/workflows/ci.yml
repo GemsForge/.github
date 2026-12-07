@@ -52,4 +52,7 @@ jobs:
           for f in templates/workflows/*.yml templates/cloudflare-site/*.yml; do
             sed -E 's#GemsForge/.github/(.github/workflows/[^@]+)@v1#./\1#' "$f" > "$lint/.github/workflows/caller-$(basename "$f")"
           done
-          docker run --rm -v "$lint:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+          # actionlint 1.7.7 does not yet know github.job_workflow_sha, which
+          # reusable workflows here use to check out their own scripts.
+          docker run --rm -v "$lint:/repo" -w /repo rhysd/actionlint:1.7.7 -color \
+            -ignore 'property "job_workflow_sha" is not defined'
