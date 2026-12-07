@@ -47,6 +47,7 @@ jobs:
         run: |
           lint="$RUNNER_TEMP/lint"
           mkdir -p "$lint/.github/workflows"
+          git init -q "$lint"
           cp .github/workflows/*.yml "$lint/.github/workflows/"
           for f in templates/workflows/*.yml templates/cloudflare-site/*.yml; do
             sed -E 's#GemsForge/.github/(.github/workflows/[^@]+)@v1#./\1#' "$f" > "$lint/.github/workflows/caller-$(basename "$f")"
