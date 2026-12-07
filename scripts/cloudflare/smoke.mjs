@@ -11,7 +11,9 @@
 //   SMOKE_FORBIDDEN_TEXT   optional  text that must NOT appear on the homepage,
 //                                    e.g. a template placeholder such as "Your Business Name"
 //
-// Always checks that / returns an HTML document with a <title>.
+// Always checks that / returns an HTML document with a <title>. Redirects are not
+// followed: SITE_HOST must be the host that serves the site (if the apex
+// redirects to www, set SITE_HOST to the www host).
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 

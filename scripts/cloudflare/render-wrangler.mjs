@@ -21,6 +21,23 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const BINDING = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function checkName(label, value, pattern = NAME, rule = "lowercase letters, numbers, and hyphens") {
+  if (value !== undefined && !pattern.test(value)) throw new Error(`${label} must use ${rule}.`);
+  return value;
+}
+
+/** Index of the next character that isn't whitespace or inside a comment. */
+function nextToken(text, i) {
+  while (i < text.length) {
+    if (/\s/.test(text[i])) i++;
+    else if (text[i] === "/" && text[i + 1] === "/") { while (i < text.length && text[i] !== "\n") i++; }
+    else if (text[i] === "/" && text[i + 1] === "*") { i += 2; while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++; i += 2; }
+    else break;
+  }
+  return i;
+}
 
 /** Remove // and /* *\/ comments and trailing commas outside strings. */
 export function stripJsonc(text) {
@@ -37,9 +54,14 @@ export function stripJsonc(text) {
     if (ch === '"') { inString = true; out += ch; continue; }
     if (ch === "/" && next === "/") { while (i < text.length && text[i] !== "\n") i++; out += "\n"; continue; }
     if (ch === "/" && next === "*") { i += 2; while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++; i++; continue; }
+    if (ch === ",") {
+      // A trailing comma: only whitespace or comments before the closing } or ].
+      const after = text[nextToken(text, i + 1)];
+      if (after === "}" || after === "]") continue;
+    }
     out += ch;
   }
-  return out.replace(/,(\s*[}\]])/g, "$1");
+  return out;
 }
 
 export function parseJsonc(text) {
@@ -65,13 +87,14 @@ export function renderConfig(config, env) {
   if (databases.length === 1) {
     const missing = ["CF_D1_DATABASE_NAME", "CF_D1_DATABASE_ID"].filter((name) => !get(name));
     if (missing.length) throw new Error(`Missing deployment settings: ${missing.join(", ")}`);
-    databases[0].database_name = get("CF_D1_DATABASE_NAME");
+    databases[0].database_name = checkName("CF_D1_DATABASE_NAME", get("CF_D1_DATABASE_NAME"));
     databases[0].database_id = get("CF_D1_DATABASE_ID");
     d1 = { binding: databases[0].binding, name: databases[0].database_name };
   }
 
-  const bucket = get("CF_R2_BUCKET_NAME");
-  if (bucket) out.r2_buckets = [{ binding: get("CF_R2_BINDING") || "MEDIA", bucket_name: bucket }];
+  const bucket = checkName("CF_R2_BUCKET_NAME", get("CF_R2_BUCKET_NAME"));
+  const binding = checkName("CF_R2_BINDING", get("CF_R2_BINDING"), BINDING, "letters, numbers and underscores, not starting with a number");
+  if (bucket) out.r2_buckets = [{ binding: binding || "MEDIA", bucket_name: bucket }];
 
   return { config: out, d1 };
 }

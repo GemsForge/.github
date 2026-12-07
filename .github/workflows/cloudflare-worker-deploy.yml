@@ -10,6 +10,11 @@ name: Deploy Cloudflare Worker site
 # CF_PRODUCTION_ASSETS_READY) are repository variables checked in the CALLER's
 # job `if:`, because a job condition runs before any environment is entered.
 #
+# Before anything else, a guard job (no environment, no secrets) refuses a run
+# whose environment isn't `<target>` or `<client>-<target>`, and a production
+# run from any ref but master. Tests and checks then run in their own job with
+# no secrets; only the deploy job enters the environment.
+#
 # Environment settings read here:
 #   secrets   CLOUDFLARE_API_TOKEN   Workers Scripts: Edit + D1: Edit, one account only
 #             CLOUDFLARE_ACCOUNT_ID
@@ -18,6 +23,9 @@ name: Deploy Cloudflare Worker site
 #             CF_D1_DATABASE_NAME    only with D1
 #             CF_R2_BUCKET_NAME      optional; CF_R2_BINDING optional (default MEDIA)
 #             SMOKE_FORBIDDEN_TEXT   optional; placeholder text the homepage must not show
+#
+# The environment's names are validated (lowercase letters, digits, hyphens),
+# and the D1 database ID is visible only to the step that renders the config.
 #
 # Steps stop at the first failure. If only the smoke check fails, the new
 # version is already live: check the site and roll back in Cloudflare.
@@ -83,8 +91,56 @@ permissions:
   contents: read
 
 jobs:
+  # Runs before any environment is entered, so a mismatched run never sees a secret.
+  guard:
+    name: Check ${{ inputs.target }} may deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out shared deploy scripts
+        uses: actions/checkout@v7
+        with:
+          repository: GemsForge/.github
+          ref: ${{ github.job_workflow_sha }}
+          path: .gemsforge-shared
+          persist-credentials: false
+          sparse-checkout: scripts/cloudflare
+      - name: Refuse a mismatched target, environment or ref
+        env:
+          TARGET: ${{ inputs.target }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: node .gemsforge-shared/scripts/cloudflare/target-guard.mjs
+
+  # The caller's tests and checks run here, in a job with no environment and no
+  # secrets, so test code never shares a job with the Cloudflare token.
+  verify:
+    name: Test before ${{ inputs.target }} deploy
+    needs: guard
+    if: inputs.test-command != '' || inputs.check-command != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: ${{ inputs.cache }}
+      - name: Install dependencies
+        run: ${{ inputs.install-command }}
+      - name: Run tests before deploying
+        if: inputs.test-command != ''
+        run: ${{ inputs.test-command }}
+      - name: Run checks before deploying
+        if: inputs.check-command != ''
+        run: ${{ inputs.check-command }}
+
   deploy:
     name: Deploy ${{ inputs.target }}
+    needs: [guard, verify]
+    # verify is skipped only when the caller blanks both commands.
+    if: ${{ !cancelled() && needs.guard.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
@@ -97,10 +153,6 @@ jobs:
       url: https://${{ vars.SITE_HOST }}
     env:
       CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
-      CF_D1_DATABASE_NAME: ${{ vars.CF_D1_DATABASE_NAME }}
-      CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
-      CF_R2_BUCKET_NAME: ${{ vars.CF_R2_BUCKET_NAME }}
-      CF_R2_BINDING: ${{ vars.CF_R2_BINDING }}
       SITE_HOST: ${{ vars.SITE_HOST }}
       SMOKE_BASE_URL: https://${{ vars.SITE_HOST }}
       SMOKE_FORBIDDEN_TEXT: ${{ vars.SMOKE_FORBIDDEN_TEXT }}
@@ -136,19 +188,10 @@ jobs:
       - name: Install dependencies
         run: ${{ inputs.install-command }}
 
-      - name: Run tests before deploying
-        if: inputs.test-command != ''
-        run: ${{ inputs.test-command }}
-
-      - name: Run checks before deploying
-        if: inputs.check-command != ''
-        run: ${{ inputs.check-command }}
-
       - name: Build
         if: inputs.build-command != ''
         run: ${{ inputs.build-command }}
 
-      # Checked out after the tests so the caller's test runner never picks it up.
       - name: Check out shared deploy scripts
         uses: actions/checkout@v7
         with:
@@ -163,6 +206,11 @@ jobs:
         env:
           TARGET: ${{ inputs.target }}
           WRANGLER_CONFIG: ${{ inputs.wrangler-config }}
+          # Only this step sees the database ID.
+          CF_D1_DATABASE_NAME: ${{ vars.CF_D1_DATABASE_NAME }}
+          CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
+          CF_R2_BUCKET_NAME: ${{ vars.CF_R2_BUCKET_NAME }}
+          CF_R2_BINDING: ${{ vars.CF_R2_BINDING }}
         run: node .gemsforge-shared/scripts/cloudflare/render-wrangler.mjs --target "$TARGET" --config "$WRANGLER_CONFIG"
 
       - name: Apply pending D1 migrations

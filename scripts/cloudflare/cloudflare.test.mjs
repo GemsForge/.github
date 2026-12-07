@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parseJsonc, renderConfig } from "./render-wrangler.mjs";
 import { runSmokeChecks, smokeTarget } from "./smoke.mjs";
+import { checkTarget } from "./target-guard.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const template = {
@@ -23,6 +24,11 @@ const settings = { CF_WORKER_NAME: "acme-staging", CF_D1_DATABASE_NAME: "acme-db
 test("parseJsonc keeps strings and drops comments and trailing commas", () => {
   const value = parseJsonc('{\n // note\n "a": "http://x//y", /* block */ "b": [1, 2,],\n}');
   assert.deepEqual(value, { a: "http://x//y", b: [1, 2] });
+});
+
+test("parseJsonc keeps commas inside strings and drops one before a comment", () => {
+  const value = parseJsonc('{ "a": "x,}", "b": "y, ]", "c": [1, /* last */ ], }');
+  assert.deepEqual(value, { a: "x,}", b: "y, ]", c: [1] });
 });
 
 test("renderConfig fills per-environment values and strips dashboard-owned keys", () => {
@@ -48,6 +54,9 @@ test("renderConfig refuses missing or unsafe settings", () => {
   assert.throws(() => renderConfig(template, { ...settings, CF_WORKER_NAME: "Bad_Name" }), /lowercase/);
   assert.throws(() => renderConfig(template, { CF_WORKER_NAME: "ok" }), /CF_D1_DATABASE_NAME, CF_D1_DATABASE_ID/);
   assert.throws(() => renderConfig({ d1_databases: [{}, {}] }, settings), /at most one/);
+  assert.throws(() => renderConfig(template, { ...settings, CF_D1_DATABASE_NAME: "db --remote x" }), /CF_D1_DATABASE_NAME must use/);
+  assert.throws(() => renderConfig(template, { ...settings, CF_R2_BUCKET_NAME: "Media Bucket" }), /CF_R2_BUCKET_NAME must use/);
+  assert.throws(() => renderConfig(template, { ...settings, CF_R2_BUCKET_NAME: "m", CF_R2_BINDING: "1x" }), /CF_R2_BINDING must use/);
 });
 
 test("CLI writes a private config file and step outputs", (t) => {
@@ -96,4 +105,19 @@ test("runSmokeChecks fails on placeholders, bad JSON and open admin", async () =
   await assert.rejects(run({ "/api/settings": { body: "not json" } }), /did not return JSON/);
   await assert.rejects(run({ "/api/admin/me": { status: 200 } }), /should refuse/);
   await assert.rejects(run({ "/": { type: "text/plain", body: "hi" } }), /did not return HTML/);
+});
+
+test("checkTarget keeps each target in its own environments", () => {
+  const master = "refs/heads/master";
+  for (const [target, environment, ref] of [
+    ["staging", "staging", "refs/heads/feat/9-x"],
+    ["staging", "acme-staging", "refs/heads/staging"],
+    ["production", "production", master],
+    ["production", "acme-production", master],
+  ]) assert.doesNotThrow(() => checkTarget({ target, environment, ref }), `${target} -> ${environment}`);
+  assert.throws(() => checkTarget({ target: "staging", environment: "production", ref: "refs/heads/feat/9-x" }), /Refusing to deploy target "staging"/);
+  assert.throws(() => checkTarget({ target: "staging", environment: "acme-production", ref: "refs/heads/staging" }), /Refusing/);
+  assert.throws(() => checkTarget({ target: "production", environment: "acme-staging", ref: master }), /Refusing/);
+  assert.throws(() => checkTarget({ target: "production", environment: "production", ref: "refs/heads/staging" }), /only from master/);
+  assert.throws(() => checkTarget({ target: "Prod", environment: "Prod", ref: master }), /lowercase/);
 });
