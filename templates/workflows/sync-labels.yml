@@ -2,12 +2,13 @@
 # labels.json in https://github.com/GemsForge/.github
 name: Sync repository labels
 
-# Runs on every default-branch push as well as weekly: GitHub disables
+# Runs on every push to main, master or staging (whichever a repository uses
+# as its default or release branch) as well as weekly: GitHub disables
 # schedules after 60 days without repository activity.
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, master, staging]
   schedule:
     - cron: "17 6 * * 1"
 
