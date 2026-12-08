@@ -94,9 +94,12 @@ The callers pass `secrets: inherit` because environment secrets can only be read
 
 ## Story template
 
-`.github/ISSUE_TEMPLATE/story.md` is the default **Story** issue template for every GemsForge repository that has no `.github/ISSUE_TEMPLATE` folder of its own (GitHub reads it from this public repository's default branch). It is a Markdown template, not an issue form, so an issue opened on github.com gets the same `##` headers as one created with the `create-github-story.mjs` script:
+`.github/ISSUE_TEMPLATE/story.md` is the default **Story** issue template for every GemsForge repository that has no `.github/ISSUE_TEMPLATE` folder of its own (GitHub reads it from this public repository's default branch). It is a Markdown template, not an issue form, so its `##` headers match issues created with the `create-github-story.mjs` script.
 
-Story, Problem (optional, for fixes), Outcome, Context (optional), Scope, Non-goals, Acceptance criteria, Verification, Risks, Delivery checks, Relationships.
+A story has two layers:
+
+- **The owner writes** Story (`As the owner, I want …, so …`) and Outcome, plus optional Acceptance criteria and Notes.
+- **An agent adds** a `## Plan` section before work starts: Scope, Non-goals, Acceptance criteria, Verification, Risks, Delivery checks and Relationships. The rule is in the shared AGENTS block and the `refine-story` skill in [GemsForge/platform](https://github.com/GemsForge/platform).
 
 Title: `type(scope): #<issue> imperative description`. Add the type label, the scope label and the repository's own milestone. A repository that adds its own issue templates replaces this one entirely, so copy `story.md` into it as well.
 

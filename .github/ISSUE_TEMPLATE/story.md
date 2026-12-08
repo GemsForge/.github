@@ -1,6 +1,6 @@
 ---
 name: Story
-about: A unit of work with a user outcome, scope, acceptance criteria and verification.
+about: Say what you want and why. The agent that picks it up adds the Plan.
 title: "type(scope): #<issue> imperative description"
 labels: []
 assignees: []
@@ -8,48 +8,23 @@ assignees: []
 
 <!--
 Title: type(scope): #<issue> imperative description
-  type: feat, fix, docs, refactor, test, chore or ci
-  scope: a scope label that exists in this repository (labels.json in GemsForge/.github)
-  #<issue>: this issue's own number; edit the title after GitHub assigns it.
-Add the type label (feature, fix, documentation, ...), the scope label and this repository's milestone.
-Delete any optional section you don't need. Keep the order.
+  type: feat, fix, docs, refactor, test, chore or ci; scope: a scope label in this repository.
+  Add #<issue> after GitHub assigns the number.
+Fill in Story and Outcome. The rest is optional.
+An agent adds a "## Plan" section (scope, non-goals, acceptance criteria, verification,
+risks, delivery checks, relationships) before work starts. See the refine-story skill
+in GemsForge/platform.
 -->
 
 ## Story
 As the owner, I want <capability>, so <reason>.
 
-<!-- Optional, for fixes: what is wrong today and how to reproduce it.
-## Problem
--->
-
 ## Outcome
-<!-- One or two sentences on the end state once this is done. -->
-
-<!-- Optional: what exists today and why it matters.
-## Context
--->
-
-## Scope
-- 
-
-## Non-goals
-- 
+<!-- What is true once this is done, in a sentence or two. -->
 
 ## Acceptance criteria
+<!-- Optional. Anything you already know must be true. The Plan adds the rest. -->
 - [ ] 
 
-## Verification
-- [ ] <!-- commands and tests, screenshots at desktop and phone widths, accessibility checks -->
-
-## Risks
-- 
-
-## Delivery checks
-- [ ] Branch `<type>/<issue>-<short-description>` from `staging` (the default branch where a repository has no `staging`); the PR targets the same branch.
-- [ ] PR title matches this issue and the body includes `Closes #<issue>`.
-
-## Relationships
-- Parent: none
-- Blocked by: none
-- Blocking: none
-- Related: none
+## Notes
+<!-- Optional. Links, screenshots, context, ideas. -->
