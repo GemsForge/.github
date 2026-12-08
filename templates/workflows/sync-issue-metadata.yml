@@ -9,7 +9,8 @@ on:
   issues:
     types: [opened, reopened, closed]
   pull_request:
-    types: [opened, reopened, edited, synchronize, ready_for_review, closed]
+    # No synchronize: pushing commits doesn't change PR metadata.
+    types: [opened, reopened, edited, ready_for_review, closed]
   pull_request_review:
     types: [submitted, edited, dismissed]
   workflow_dispatch:
@@ -42,6 +43,8 @@ permissions:
 
 jobs:
   sync:
+    # Only title, body or base edits change what this syncs.
+    if: github.event.action != 'edited' || github.event.changes.title || github.event.changes.body || github.event.changes.base
     uses: GemsForge/.github/.github/workflows/sync-issue-metadata.yml@v1
     with:
       pr_number: ${{ inputs.pr_number || '' }}
