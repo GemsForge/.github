@@ -19,6 +19,8 @@ name: Deploy Cloudflare Worker site
 #   secrets   CLOUDFLARE_API_TOKEN   Workers Scripts: Edit + D1: Edit, one account only
 #             CLOUDFLARE_ACCOUNT_ID
 #             CF_D1_DATABASE_ID      only when wrangler config declares a D1 database
+#             CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET
+#                                    only when the site is behind Cloudflare Access
 #   variables CF_WORKER_NAME, SITE_HOST
 #             CF_D1_DATABASE_NAME    only with D1
 #             CF_R2_BUCKET_NAME      optional; CF_R2_BINDING optional (default MEDIA)
@@ -231,6 +233,11 @@ jobs:
           command: deploy --config ${{ steps.config.outputs.config }}
 
       - name: Run shared smoke checks
+        # Optional Access service token, for a site behind Cloudflare Access.
+        # Only this step sees it; the repository smoke command does not.
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node .gemsforge-shared/scripts/cloudflare/smoke.mjs
 
       - name: Run repository smoke checks

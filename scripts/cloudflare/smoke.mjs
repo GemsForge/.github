@@ -10,6 +10,10 @@
 //                                    unsigned request (HTTP 302, 401 or 403)
 //   SMOKE_FORBIDDEN_TEXT   optional  text that must NOT appear on the homepage,
 //                                    e.g. a template placeholder such as "Your Business Name"
+//   CF_ACCESS_CLIENT_ID    optional  Cloudflare Access service token for a site behind
+//   CF_ACCESS_CLIENT_SECRET          Access; set both or neither. Sent on / and the JSON
+//                                    paths only: denied paths stay unsigned, so "/" there
+//                                    confirms Access still refuses an anonymous visitor.
 //
 // Always checks that / returns an HTML document with a <title>. Redirects are not
 // followed: SITE_HOST must be the host that serves the site (if the apex
@@ -32,13 +36,25 @@ export function smokeTarget(env) {
   return url;
 }
 
+export function accessHeaders(env) {
+  const id = env.CF_ACCESS_CLIENT_ID?.trim();
+  const secret = env.CF_ACCESS_CLIENT_SECRET?.trim();
+  if (!id && !secret) return {};
+  if (!id || !secret) throw new Error("Set both CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET, or neither.");
+  return { "cf-access-client-id": id, "cf-access-client-secret": secret };
+}
+
 export async function runSmokeChecks({ env = process.env, fetchImpl = fetch, log = (line) => process.stdout.write(`${line}\n`) } = {}) {
   const base = smokeTarget(env);
-  const get = (path, accept) => fetchImpl(new URL(path, base), {
-    headers: { accept }, redirect: "manual", signal: AbortSignal.timeout(10_000),
+  const access = accessHeaders(env);
+  const get = (path, accept, signed = true) => fetchImpl(new URL(path, base), {
+    headers: { accept, ...(signed ? access : {}) }, redirect: "manual", signal: AbortSignal.timeout(10_000),
   });
 
   const home = await get("/", "text/html");
+  if (Object.keys(access).length && [301, 302, 303, 307, 308].includes(home.status)) {
+    throw new Error(`/ redirected (HTTP ${home.status}) despite the Access service token: check the Access application has a Service Auth policy for it.`);
+  }
   if (!home.ok) throw new Error(`/ returned HTTP ${home.status}.`);
   if (!home.headers.get("content-type")?.includes("text/html")) throw new Error("/ did not return HTML.");
   const html = await home.text();
@@ -55,7 +71,7 @@ export async function runSmokeChecks({ env = process.env, fetchImpl = fetch, log
   }
 
   for (const path of list(env.SMOKE_DENIED_PATHS)) {
-    const response = await get(path, "application/json");
+    const response = await get(path, "application/json", false);
     if (![302, 401, 403].includes(response.status)) throw new Error(`${path} should refuse an unsigned request, got HTTP ${response.status}.`);
     log(`PASS ${path} refuses unsigned access (${response.status})`);
   }

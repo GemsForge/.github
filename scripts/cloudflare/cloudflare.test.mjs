@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parseJsonc, renderConfig } from "./render-wrangler.mjs";
-import { runSmokeChecks, smokeTarget } from "./smoke.mjs";
+import { accessHeaders, runSmokeChecks, smokeTarget } from "./smoke.mjs";
 import { checkTarget } from "./target-guard.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -105,6 +105,22 @@ test("runSmokeChecks fails on placeholders, bad JSON and open admin", async () =
   await assert.rejects(run({ "/api/settings": { body: "not json" } }), /did not return JSON/);
   await assert.rejects(run({ "/api/admin/me": { status: 200 } }), /should refuse/);
   await assert.rejects(run({ "/": { type: "text/plain", body: "hi" } }), /did not return HTML/);
+});
+
+test("runSmokeChecks signs / and JSON paths with an Access service token, never denied paths", async () => {
+  const seen = [];
+  const site = fakeSite({ "/": page, "/api/settings": { body: "{}" }, "/api/admin/me": { status: 302 } });
+  const fetchImpl = (url, init) => { seen.push([url.pathname, init.headers["cf-access-client-id"]]); return site(url, init); };
+  await runSmokeChecks({ env: { ...env, CF_ACCESS_CLIENT_ID: "id.access", CF_ACCESS_CLIENT_SECRET: "s3cret" }, log: () => {}, fetchImpl });
+  assert.deepEqual(seen, [["/", "id.access"], ["/api/settings", "id.access"], ["/api/admin/me", undefined]]);
+});
+
+test("runSmokeChecks reports an Access redirect and a half-configured token", async () => {
+  const signed = { ...env, CF_ACCESS_CLIENT_ID: "id", CF_ACCESS_CLIENT_SECRET: "s" };
+  await assert.rejects(runSmokeChecks({ env: signed, log: () => {}, fetchImpl: fakeSite({ "/": { status: 302 } }) }), /Service Auth policy/);
+  assert.deepEqual(accessHeaders({}), {});
+  assert.throws(() => accessHeaders({ CF_ACCESS_CLIENT_ID: "id" }), /both/);
+  assert.throws(() => accessHeaders({ CF_ACCESS_CLIENT_SECRET: "s" }), /both/);
 });
 
 test("checkTarget keeps each target in its own environments", () => {
