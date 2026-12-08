@@ -2,15 +2,24 @@
 # instead: https://github.com/GemsForge/.github
 name: Commit policy
 
+# Feature-branch commits are checked by the pull_request run; push runs cover
+# only the branches that receive merges.
 on:
   push:
-    branches: ["**"]
+    branches: [main, master, staging]
   pull_request:
     types: [opened, reopened, synchronize, edited, ready_for_review]
+
+# A newer run for the same pull request or branch replaces one still running.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   commits:
+    # An edit that leaves the title alone (a body edit) can't change the result.
+    if: github.event.action != 'edited' || github.event.changes.title
     uses: GemsForge/.github/.github/workflows/commit-policy.yml@v1
