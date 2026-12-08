@@ -94,7 +94,7 @@ The callers pass `secrets: inherit` because environment secrets can only be read
 
 ## Story template
 
-`.github/ISSUE_TEMPLATE/story.md` is the default **Story** issue template for every GemsForge repository that has no `.github/ISSUE_TEMPLATE` folder of its own (GitHub reads it from this public repository's default branch). It is a Markdown template, not an issue form, so its `##` headers match issues created with the `create-github-story.mjs` script.
+`.github/ISSUE_TEMPLATE/story.md` is the default **Story** issue template for every repository owned by the `GemsForge` account that has no `.github/ISSUE_TEMPLATE` folder of its own. Repositories under another account or organization (for example client work in `GemsForge-LLC`) don't get it unless that owner has its own public `.github` repository with a copy (GitHub reads it from this public repository's default branch). It is a Markdown template, not an issue form, so its `##` headers match issues created with the `create-github-story.mjs` script.
 
 A story has two layers:
 
