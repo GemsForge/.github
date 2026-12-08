@@ -11,8 +11,10 @@ on:
     types: [opened, reopened, synchronize, edited, ready_for_review]
 
 # A newer run for the same pull request or branch replaces one still running.
+# A body-only edit (skipped below) gets a group of its own, so it can never
+# cancel a run that is checking commits.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.title && format('-edit-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions:

@@ -122,7 +122,7 @@ Update a repository's protection rules when migrating it, because the old names 
 ## Security
 
 - This repository is public so public repositories can call it. It holds no secrets; callers pass only `PROJECTS_TOKEN` explicitly (not `secrets: inherit`), so the shared code never sees their other secrets.
-- Policy workflows run on `pull_request_target` but never check out or run pull-request code.
+- Policy workflows run on `pull_request` with read-only permissions and never check out or run pull-request code. (`pull_request_target` is refused on public repositories by default.)
 - A called workflow can only narrow the permissions its caller grants.
 
 ## Contents
