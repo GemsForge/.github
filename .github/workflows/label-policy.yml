@@ -1,6 +1,6 @@
 name: Story label policy
 
-# Reusable. Call from pull_request_target with types including labeled.
+# Reusable. Call from pull_request (or pull_request_target) with types including labeled.
 # The PR title must equal its issue title and carry the type-compatible label.
 # When the label is missing, it waits briefly for the metadata sync to copy
 # labels from the issue, so brand-new PRs do not fail on a race.
