@@ -89,6 +89,9 @@ A deploy runs three jobs. **Guard** (no environment, no secrets) refuses a run w
 | `CF_D1_DATABASE_NAME` | variable | each environment, with D1 |
 | `CF_R2_BUCKET_NAME`, `CF_R2_BINDING` | variable | each environment, optional (binding defaults to `MEDIA`) |
 | `SMOKE_FORBIDDEN_TEXT` | variable | each environment, optional: template placeholder text the homepage must not show (use it on production) |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | secret | each environment, only for a site behind Cloudflare Access: a service token the smoke check sends on `/` and the JSON paths |
+
+**Sites behind Cloudflare Access.** Create an Access service token, add its ID and secret as the two secrets above, and give the site's Access application a **Service Auth** policy that includes that token. Only the shared smoke step sees the token. Denied paths are always checked without it, so `smoke-denied-paths: "/"` confirms Access still refuses an anonymous visitor.
 
 The callers pass `secrets: inherit` because environment secrets can only be read by the job that enters the environment, which is the shared job. Because every client's token passes through `@v1`, protect `v*` tags in this repository (Settings → Rules → Rulesets → a tag ruleset that restricts updates and deletions to admins). Per-client setup, first-deploy checklist and rollback: [Cloudflare site lifecycle runbook](https://github.com/GemsForge/platform/blob/staging/standards/cloudflare-site-lifecycle.md) in GemsForge/platform.
 

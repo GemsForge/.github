@@ -2,7 +2,9 @@ name: Cloudflare site smoke checks
 
 # Reusable. Smoke-check a deployed site on demand, without deploying. Reads
 # SITE_HOST (and optional SMOKE_FORBIDDEN_TEXT) from the GitHub environment and
-# refuses to call any other host.
+# refuses to call any other host. For a site behind Cloudflare Access, the caller
+# passes `secrets: inherit` so the environment's CF_ACCESS_CLIENT_ID and
+# CF_ACCESS_CLIENT_SECRET reach the shared smoke step.
 on:
   workflow_call:
     inputs:
@@ -68,6 +70,11 @@ jobs:
         if: inputs.smoke-command != '' && inputs.install-command != ''
         run: ${{ inputs.install-command }}
       - name: Run shared smoke checks
+        # Optional Access service token, for a site behind Cloudflare Access.
+        # Only this step sees it; the repository smoke command does not.
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: node .gemsforge-shared/scripts/cloudflare/smoke.mjs
       - name: Run repository smoke checks
         if: inputs.smoke-command != ''
