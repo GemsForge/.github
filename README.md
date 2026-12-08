@@ -92,6 +92,14 @@ A deploy runs three jobs. **Guard** (no environment, no secrets) refuses a run w
 
 The callers pass `secrets: inherit` because environment secrets can only be read by the job that enters the environment, which is the shared job. Because every client's token passes through `@v1`, protect `v*` tags in this repository (Settings → Rules → Rulesets → a tag ruleset that restricts updates and deletions to admins). Per-client setup, first-deploy checklist and rollback: [Cloudflare site lifecycle runbook](https://github.com/GemsForge/platform/blob/staging/standards/cloudflare-site-lifecycle.md) in GemsForge/platform.
 
+## Story template
+
+`.github/ISSUE_TEMPLATE/story.md` is the default **Story** issue template for every GemsForge repository that has no `.github/ISSUE_TEMPLATE` folder of its own (GitHub reads it from this public repository's default branch). It is a Markdown template, not an issue form, so an issue opened on github.com gets the same `##` headers as one created with the `create-github-story.mjs` script:
+
+Story, Problem (optional, for fixes), Outcome, Context (optional), Scope, Non-goals, Acceptance criteria, Verification, Risks, Delivery checks, Relationships.
+
+Title: `type(scope): #<issue> imperative description`. Add the type label, the scope label and the repository's own milestone. A repository that adds its own issue templates replaces this one entirely, so copy `story.md` into it as well.
+
 ## Branch protection check names
 
 Reusable-workflow checks are reported as `<caller job> / <job name>`:
@@ -136,3 +144,4 @@ Update a repository's protection rules when migrating it, because the old names 
 | `templates/cloudflare-site/` | Opt-in callers for Cloudflare Worker sites |
 | `scripts/cloudflare/` | Deploy-config renderer and smoke check used by the Cloudflare workflows, with tests |
 | `labels.json` | Shared label catalog |
+| `.github/ISSUE_TEMPLATE/story.md` | Default Story issue template for every repository |
