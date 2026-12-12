@@ -47,6 +47,30 @@ Callers are identical everywhere. Differences live in repository variables and s
 gh variable set ALLOWED_BASE_BRANCHES --body "master,master-toolkit" --repo GemsForge/GemsForgeAPI
 ```
 
+## Board status and the QA verdict line
+
+`sync-issue-metadata` sets a story's Project Status from the repository's current state, whatever event triggered it:
+
+| State | Status |
+| --- | --- |
+| Issue with no branch or PR | Backlog |
+| Branch `<type>/<issue>-…` exists | In progress |
+| Open PR (draft included) | In review |
+| The latest verdict on the PR's **current head commit** is an approval | Approved |
+| Closing PR merged, story closed | Done |
+
+A verdict is either a real GitHub review (Approve or Request changes), or a **comment review whose first line is the QA verdict line**. Use the comment form because GitHub blocks self-approval, and every GemsForge agent works as the account that opened the PR:
+
+```text
+QA-PP: Approved
+QA-PP: Changes requested
+```
+
+- Bold or a `QA:` prefix also work (`**QA-PP: Approved**`). The rest of the review (criteria mapping, commands, results) goes below that line.
+- Only the owner, members and collaborators can give a comment verdict. Anyone else's comment is ignored, because anyone can comment on a public repository.
+- Other comment reviews change nothing.
+- New commits void earlier verdicts, so the card goes back to In review until QA reviews the new head. The caller listens to `pull_request: synchronize` for this; repositories installed before that change pick it up when `scripts/install-callers.sh` is run again.
+
 ## Add the standard workflows to a repository
 
 ```sh
