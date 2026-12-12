@@ -51,6 +51,17 @@ Callers are identical everywhere. Differences live in repository variables and s
 gh variable set ALLOWED_BASE_BRANCHES --body "master,master-toolkit" --repo GemsForge/GemsForgeAPI
 ```
 
+## Branch policy rules
+
+`branch-policy.yml` fails a pull request when any of these is wrong:
+
+- **Base:** the PR targets a branch outside `ALLOWED_BASE_BRANCHES` (or the default branch when that is blank).
+- **Branch name:** the head branch isn't `<type>/<issue-number>-<short-description>`. Example: `fix/533-policy-on-pull-request`.
+- **Release branch:** a PR into `master` or `main`, where that isn't the default branch, isn't from `chore/<issue-number>-release-<YYYY-MM-DD>` (GemsForge/platform `decisions/0009`). Example: `chore/526-release-2026-12-12` passes; `chore/526-promote-staging` fails.
+- **Issue link:** the PR body doesn't reference the branch's issue (`Closes #N` when `REQUIRE_CLOSING_KEYWORD` is `true`).
+
+**Callers must use `pull_request`:** GitHub refuses `pull_request_target` on public repositories, so a caller on that trigger ends in `startup_failure`, adds no check to the PR, and the policy silently never runs. Re-run `scripts/install-callers.sh` on any repository whose `gemsforge-policy.yml` still says `pull_request_target`.
+
 ## Board status and the QA verdict line
 
 `sync-issue-metadata` sets a story's Project Status from the repository's current state, whatever event triggered it:
