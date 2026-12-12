@@ -24,7 +24,9 @@ name: Sync issue and pull request metadata
 # Lifecycle policy (when enabled, uses existing Status options in the configured Project)
 # - Development branch created: In progress; branch name identifies the issue.
 # - Open PR (including draft): In review; issue and PR receive that status.
-# - Approved review: Approved; human approval is still required to merge.
+# - Approved review, or a trusted QA-PP comment verdict, on the PR's current
+#   head commit: Approved. New commits or a later Changes requested verdict
+#   return it to In review.
 # - A merged closing PR closes the story, so issue and PR become Done.
 # - PR closed without merge: In progress unless another related PR is open.
 # - Reconciliation checks live PRs/branches so late events do not regress review.
@@ -163,8 +165,44 @@ jobs:
                 pull_number: manualNumber,
               })
             ).data : null);
-            const reviewState = context.eventName === "pull_request_review"
-              ? (context.payload.review?.state ?? "").toLowerCase() : "";
+            // Review verdicts (see README, "QA verdict line"). GitHub blocks
+            // self-approval, so QA records its verdict as a comment review whose
+            // first line is `QA-PP: Approved` or `QA-PP: Changes requested`.
+            // Comment verdicts count only from the owner, members or
+            // collaborators, since anyone can comment on a public repository.
+            const qaVerdictLine =
+              /^[\s*_`>]*QA(?:-PP)?[*_`]*\s*:\s*[*_`]*(approved|changes requested)\b/i;
+            const trustedAssociations = ["OWNER", "MEMBER", "COLLABORATOR"];
+            const reviewVerdict = (review) => {
+              const state = String(review?.state ?? "").toUpperCase();
+              if (state === "APPROVED") return "approved";
+              if (state === "CHANGES_REQUESTED") return "changes requested";
+              if (state !== "COMMENTED" ||
+                  !trustedAssociations.includes(review.author_association)) return undefined;
+              const firstLine = String(review.body ?? "").split("\n")
+                .find((line) => line.trim());
+              return firstLine?.match(qaVerdictLine)?.[1].toLowerCase();
+            };
+            // Approved = the latest verdict on the PR's current head commit is an
+            // approval. Reviews of older commits no longer count, so new commits
+            // send the PR back to In review; other events can't regress it.
+            const isApproved = async (pr) => {
+              const reviews = await github.paginate(github.rest.pulls.listReviews, {
+                ...context.repo, pull_number: pr.number, per_page: 100,
+              });
+              const eventReview = context.payload.review;
+              if (eventReview && context.payload.pull_request?.number === pr.number &&
+                  !reviews.some((review) => review.id === eventReview.id)) {
+                reviews.push(eventReview);
+              }
+              const headSha = pr.head?.sha;
+              let verdict;
+              for (const review of reviews) {
+                if (headSha && review.commit_id && review.commit_id !== headSha) continue;
+                verdict = reviewVerdict(review) ?? verdict;
+              }
+              return verdict === "approved";
+            };
             const branchIssue = branchIssueNumber(pullRequest?.head.ref);
             // PR references link work without closing the story. Closure is a
             // separate human-controlled action after review acceptance.
@@ -559,10 +597,19 @@ jobs:
               const matchesWorkingIssue = (pr) =>
                 branchIssueNumber(pr.head?.ref) === issueNumber ||
                 [...new Set([...((pr.body ?? "").matchAll(/(?:^|\s)#([1-9]\d*)\b/g))].map((match) => Number(match[1])))].includes(issueNumber);
-              const inReview = openPulls.some(matchesWorkingIssue) ||
-                (pullRequest?.state === "open" && matchesWorkingIssue(pullRequest));
-              if (inReview) {
-                desiredStatus = reviewState === "approved" ? "Approved" : "In review";
+              const reviewPulls = openPulls.filter(matchesWorkingIssue);
+              // Prefer the event's own copy of its PR: it carries the newest head.
+              if (pullRequest?.state === "open" && matchesWorkingIssue(pullRequest)) {
+                const stale = reviewPulls.findIndex((pr) => pr.number === pullRequest.number);
+                if (stale >= 0) reviewPulls.splice(stale, 1);
+                reviewPulls.push(pullRequest);
+              }
+              if (reviewPulls.length) {
+                let approved = false;
+                for (const pr of reviewPulls) {
+                  if (await isApproved(pr)) { approved = true; break; }
+                }
+                desiredStatus = approved ? "Approved" : "In review";
               } else {
                 const branches = await github.paginate(github.rest.repos.listBranches, {
                   ...context.repo, per_page: 100,

@@ -22,7 +22,7 @@ function fixture() {
   const writes = [], notices = [], parents = new Map(), dependencies = new Map();
   let projects = [], statusWrites = 0, failures = 0, viewerLookups = 0;
   const ownerLookups = [], projectIds = [];
-  const openPulls = [], branches = [], statuses = [];
+  const openPulls = [], branches = [], statuses = [], reviews = new Map();
   const options = ["Backlog", "Ready", "In progress", "In review", "Approved", "Done"].map((name) => ({id: name, name}));
   const request = async (route, args) => {
     if (route.startsWith("GET ") && route.endsWith("/parent")) {
@@ -51,10 +51,11 @@ function fixture() {
     paginate: async (route, args) => {
       if (route === github.rest.pulls.list) return openPulls;
       if (route === github.rest.repos.listBranches) return branches;
+      if (route === github.rest.pulls.listReviews) return [...(reviews.get(args.pull_number) || [])];
       return dependencies.get(args.issue_number) || [];
     },
     rest: {
-      pulls: { list: () => {}, get: async () => ({ data: pr }) },
+      pulls: { list: () => {}, listReviews: () => {}, get: async () => ({ data: pr }) },
       repos: { listBranches: () => {} },
       issues: {
         get: async ({ issue_number }) => {
@@ -138,7 +139,7 @@ function fixture() {
     { env: { PROJECTS_TOKEN: "fake-project-token", PROJECT_NUMBER: "7", ...env } }, fetch,
   );
   return { run, writes, notices, parents, dependencies, issues, projects, pr,
-    openPulls, branches, statuses, options,
+    openPulls, branches, statuses, options, reviews,
     statusWrites: () => statusWrites, failures: () => failures,
     ownerLookups, projectIds, viewerLookups: () => viewerLookups };
 }
@@ -250,6 +251,52 @@ test("approved review moves an open PR from In review to Approved", async () => 
   const f = fixture();
   await f.run({}, { pull_request: f.pr, review: { state: "approved" } });
   assert.deepEqual(f.statuses.map((value) => value.status), ["Approved", "Approved"]);
+});
+// QA-PP comment verdicts (README, "QA verdict line"). Statuses are written for
+// the issue then the PR, so the last entry is the PR's.
+const qaReview = (id, body, extra = {}) => ({ id, state: "commented", body,
+  author_association: "OWNER", commit_id: "head1", ...extra });
+const lastStatus = (f) => f.statuses[f.statuses.length - 1].status;
+test("a QA-PP comment approval moves the PR and its story to Approved", async () => {
+  const f = fixture(); f.pr.head.sha = "head1";
+  await f.run({}, { pull_request: f.pr,
+    review: qaReview(1, "**QA-PP: Approved**\n\nEvery criterion maps to a test.") });
+  assert.deepEqual(f.statuses.map((value) => value.status), ["Approved", "Approved"]);
+});
+test("a later QA-PP Changes requested verdict moves back to In review", async () => {
+  const f = fixture(); f.pr.head.sha = "head1";
+  f.reviews.set(169, [qaReview(1, "QA-PP: Approved")]);
+  await f.run({}, { pull_request: f.pr, review: qaReview(2, "QA-PP: Changes requested\n- fix x") });
+  assert.equal(lastStatus(f), "In review");
+});
+test("new commits void an approval on an older head", async () => {
+  const f = fixture(); f.pr.head.sha = "head2";
+  f.reviews.set(169, [qaReview(1, "QA-PP: Approved")]);
+  await f.run({}, { pull_request: f.pr });
+  assert.deepEqual(f.statuses.map((value) => value.status), ["In review", "In review"]);
+});
+test("other comment reviews and untrusted verdicts change nothing", async () => {
+  for (const review of [
+    qaReview(3, "Looks good, small nit below."),
+    qaReview(4, "Nit first.\nQA-PP: Approved"),
+    qaReview(5, "QA-PP: Approved", { author_association: "NONE" }),
+  ]) {
+    const f = fixture(); f.pr.head.sha = "head1";
+    await f.run({}, { pull_request: f.pr, review });
+    assert.equal(lastStatus(f), "In review", review.body);
+  }
+});
+test("an edited PR or branch event keeps an existing approval", async () => {
+  const f = fixture(); f.pr.head.sha = "head1";
+  f.reviews.set(169, [qaReview(1, "QA-PP: Approved")]);
+  f.openPulls.push(f.pr);
+  await f.run({}, { pull_request: f.pr });
+  assert.equal(lastStatus(f), "Approved");
+  const g = fixture(); g.pr.head.sha = "head1";
+  g.reviews.set(169, [{ id: 7, state: "APPROVED", commit_id: "head1" }]);
+  g.openPulls.push(g.pr);
+  await g.run({}, { ref_type: "branch", ref: "chore/170-example" });
+  assert.equal(lastStatus(g), "Approved");
 });
 test("closing one PR keeps In review status when another related PR is open", async () => {
   const f = fixture(); f.pr.state = "closed";
