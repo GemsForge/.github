@@ -2,7 +2,9 @@ name: Branch workflow policy
 
 # Reusable. Call from a repository with pull_request_target or pull_request.
 # Requires branch <type>/<issue-number>-<short-description> and an issue
-# reference in the PR body. Does not check out or run pull-request code.
+# reference in the PR body; a PR into master or main (when not the default
+# branch) must come from chore/<issue-number>-release-<YYYY-MM-DD>.
+# Does not check out or run pull-request code.
 on:
   workflow_call:
     inputs:
@@ -49,6 +51,14 @@ jobs:
             const branchPattern = /^(feat|fix|docs|refactor|test|chore|ci|build|perf|style)\/[1-9][0-9]*-[a-z0-9][a-z0-9-]*$/;
             if (!branchPattern.test(pr.head.ref)) {
               core.setFailed("Branch must match <type>/<issue-number>-<short-description>.");
+              return;
+            }
+            // A PR into the production branch (master or main, when that isn't the
+            // default branch) is a release: it must come from a release branch cut
+            // from staging, chore/<issue>-release-<YYYY-MM-DD> (platform decisions/0009).
+            const releaseBranch = /^chore\/[1-9][0-9]*-release-[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+            if (["master", "main"].includes(pr.base.ref) && pr.base.ref !== defaultBranch && !releaseBranch.test(pr.head.ref)) {
+              core.setFailed(`Pull requests into ${pr.base.ref} are releases: the branch must match chore/<issue-number>-release-<YYYY-MM-DD>, cut from staging.`);
               return;
             }
             const issue = pr.head.ref.match(/^[^/]+\/(\d+)-/)[1];
