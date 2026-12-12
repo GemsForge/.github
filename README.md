@@ -22,11 +22,15 @@ Cloudflare Worker sites (client websites) can also install a second, opt-in set 
 
 Callers use `@v1`, a moving tag.
 
-- **Compatible fix:** merge to `main`, then move `v1`:
-  ```sh
-  git tag -f v1 && git push -f origin v1
-  ```
-  Every repository uses it on its next run. No per-repository edits.
+- **Compatible fix:** merge to `main`, then release it. Every repository uses it on its next run. No per-repository edits.
+  - **From anywhere, phone included:** Actions → *Release shared workflows* → Run workflow (branch `main`) → version, for example `1.8.0`. The workflow tags `main` as `v1.8.0` and moves `v1` there. It refuses a version that exists or isn't newer than the latest. It pushes with `PROJECTS_TOKEN`, because the "Protect release tags" ruleset lets only admins move `v*` tags. A cloud agent can start it too:
+    ```sh
+    gh api -X POST repos/GemsForge/.github/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[version]=1.8.0'
+    ```
+  - **From a terminal:**
+    ```sh
+    git tag -a v1.8.0 -m v1.8.0 && git tag -fa v1 -m "v1 -> v1.8.0" && git push origin v1.8.0 && git push -f origin v1
+    ```
 - **Breaking change** (renamed input, changed check name, new required setting): tag `v2`, update the callers in `templates/workflows/`, and migrate repositories one PR at a time.
 - Exact releases are also tagged (`v1.0.0`, `v1.1.0`, …) so a repository can pin one if it ever needs to.
 
@@ -165,7 +169,7 @@ Update a repository's protection rules when migrating it, because the old names 
 
 | Path | Purpose |
 | --- | --- |
-| `.github/workflows/*.yml` | Reusable workflows (`on: workflow_call`), plus `ci.yml` for this repository's own tests |
+| `.github/workflows/*.yml` | Reusable workflows (`on: workflow_call`), plus `ci.yml` for this repository's own tests and `release.yml` to release them |
 | `.github/tests/` | Offline test of the sync workflow's inline script |
 | `scripts/commit-policy.*` | Commit-subject validator, shared config, tests |
 | `scripts/install-git-hooks.mjs`, `.githooks/pre-push` | Optional local pre-push hook |
