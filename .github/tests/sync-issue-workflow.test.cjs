@@ -20,7 +20,8 @@ function fixture() {
       milestone: { number: 3, title: "UI" } },
   ]));
   const writes = [], notices = [], parents = new Map(), dependencies = new Map();
-  let projects = [], statusWrites = 0, failures = 0;
+  let projects = [], statusWrites = 0, failures = 0, viewerLookups = 0;
+  const ownerLookups = [], projectIds = [];
   const openPulls = [], branches = [], statuses = [];
   const options = ["Backlog", "Ready", "In progress", "In review", "Approved", "Done"].map((name) => ({id: name, name}));
   const request = async (route, args) => {
@@ -69,14 +70,31 @@ function fixture() {
     assert.equal(init.headers.authorization, "Bearer fake-project-token");
     const { query, variables } = JSON.parse(init.body);
     let data;
-    if (query.includes("viewer")) {
+    if (query.includes("repositoryOwner")) {
+      ownerLookups.push(variables);
+      const owners = {
+        "GemsForge-LLC": { __typename: "Organization", projects: { 5: { id: "ORG5", number: 5, title: "Capital Tax Pros v1" } } },
+        GemsForge: { __typename: "User", projects: { 7: { id: "P7", number: 7, title: "Dev Wiki" } } },
+      };
+      const owner = owners[variables.login];
+      if (owner && !owner.projects[variables.number]) {
+        return { ok: true, text: async () => JSON.stringify({ data: { repositoryOwner: null },
+          errors: [{ message: `Could not resolve to a ProjectV2 with the number ${variables.number}.` }] }) };
+      }
+      data = { repositoryOwner: owner
+        ? { __typename: owner.__typename, projectV2: owner.projects[variables.number] }
+        : null };
+    } else if (query.includes("viewer")) {
+      viewerLookups++;
       data = { viewer: { login: "GemsForge", projectsV2: { nodes: [
         { id: "P7", number: 7, title: "Dev Wiki", public: false },
       ] } } };
     } else if (query.includes("fields(first")) {
+      projectIds.push(variables.projectId);
       data = { node: { fields: { nodes: [{id: "F", name: "Status", options}] } } };
     } else if (query.includes("items(first")) {
       // Pages of 100, like GitHub; the cursor is the next start index.
+      projectIds.push(variables.projectId);
       const start = Number(variables.cursor || 0);
       const nodes = projects.slice(start, start + 100);
       const next = start + nodes.length;
@@ -87,6 +105,7 @@ function fixture() {
       const content = variables.contentId.startsWith("PR")
         ? { __typename: "PullRequest", number: 169 }
         : { __typename: "Issue", number: Number(variables.contentId.slice(1)) };
+      projectIds.push(variables.projectId);
       if (projects.some((candidate) => candidate.content?.__typename === content.__typename &&
         candidate.content.number === content.number)) {
         return { ok: true, text: async () => JSON.stringify({
@@ -99,6 +118,7 @@ function fixture() {
       data = { addProjectV2ItemById: { item } };
     } else if (query.includes("updateProjectV2ItemFieldValue")) {
       statusWrites++;
+      projectIds.push(variables.projectId);
       statuses.push({ itemId: variables.itemId, status: variables.optionId });
       const item = projects.find((candidate) => candidate.id === variables.itemId);
       if (item) item.fieldValues = {nodes: [{
@@ -119,7 +139,8 @@ function fixture() {
   );
   return { run, writes, notices, parents, dependencies, issues, projects, pr,
     openPulls, branches, statuses, options,
-    statusWrites: () => statusWrites, failures: () => failures };
+    statusWrites: () => statusWrites, failures: () => failures,
+    ownerLookups, projectIds, viewerLookups: () => viewerLookups };
 }
 test("creates native parent and both dependency directions once, without a PR", async () => {
   const f = fixture();
@@ -279,4 +300,40 @@ test("finds an existing item past the first page of a large board", async () => 
   assert.equal(f.projects.length, 150, "must not add the item again");
   assert.equal(f.failures(), 0);
   assert.ok(f.statuses.some((write) => write.itemId === "ITEMI170"));
+});
+
+test("without project-owner the token user's own Projects are used, as before", async () => {
+  const f = fixture();
+  await f.run({ ISSUE_NUMBER: "170" });
+  assert.equal(f.viewerLookups(), 1);
+  assert.equal(f.ownerLookups.length, 0);
+  assert.ok(f.projectIds.length > 0 && f.projectIds.every((id) => id === "P7"));
+});
+test("project-owner targets an organization's Project for reads, adds and Status", async () => {
+  const f = fixture();
+  await f.run({ ISSUE_NUMBER: "170", PROJECT_NUMBER: "5", PROJECT_OWNER: "GemsForge-LLC" });
+  assert.deepEqual(f.ownerLookups, [{ login: "GemsForge-LLC", number: 5 }]);
+  assert.equal(f.viewerLookups(), 0, "must not fall back to the token user's Project #5");
+  assert.equal(f.projects.length, 1);
+  assert.ok(f.statusWrites() > 0);
+  assert.ok(f.projectIds.every((id) => id === "ORG5"));
+  assert.equal(f.failures(), 0);
+});
+test("project-owner also accepts a user login", async () => {
+  const f = fixture();
+  await f.run({ ISSUE_NUMBER: "170", PROJECT_OWNER: "GemsForge" });
+  assert.ok(f.projectIds.every((id) => id === "P7"));
+  assert.equal(f.failures(), 0);
+});
+test("project-owner fails clearly for a missing Project, unknown owner or bad login", async () => {
+  for (const [env, pattern] of [
+    [{ PROJECT_NUMBER: "9", PROJECT_OWNER: "GemsForge-LLC" }, /could not read Project #9 owned by GemsForge-LLC/],
+    [{ PROJECT_OWNER: "nobody-here" }, /No organization or user named nobody-here/],
+    [{ PROJECT_OWNER: "bad login!" }, /must be a GitHub organization or user login/],
+  ]) {
+    const f = fixture();
+    await assert.rejects(f.run({ ISSUE_NUMBER: "170", ...env }), pattern);
+    assert.equal(f.projects.length, 0);
+    assert.equal(f.statusWrites(), 0);
+  }
 });

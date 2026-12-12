@@ -37,6 +37,7 @@ Callers are identical everywhere. Differences live in repository variables and s
 | Setting | Kind | Used by | Default |
 | --- | --- | --- | --- |
 | `PROJECT_NUMBER` | variable | sync-issue-metadata | blank: Project board skipped |
+| `PROJECT_OWNER` | variable | sync-issue-metadata | blank: the token user's own Projects. Set it to the organization (or user) that owns the board, e.g. `GemsForge-LLC` |
 | `PROJECTS_TOKEN` | secret | sync-issue-metadata | classic PAT, `project` + `repo` |
 | `ALLOWED_BASE_BRANCHES` | variable | branch policy | blank: default branch only |
 | `REQUIRE_CLOSING_KEYWORD` | variable | branch policy | `false`: a plain `#N` is enough |

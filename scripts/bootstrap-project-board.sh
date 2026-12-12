@@ -1,5 +1,6 @@
 #!/usr/bin/env zsh
-# Wire a repository to a user-owned GitHub Project board.
+# Wire a repository to a GitHub Project board owned by the repository's owner
+# (a user or an organization).
 #
 # Usage:
 #   scripts/bootstrap-project-board.sh <owner/repo> <project-number> <local-checkout-path>
@@ -38,6 +39,11 @@ GH_TOKEN=$token gh project view "$project" --owner "$owner" --format json --jq .
 print -rn -- "$token" | gh secret set PROJECTS_TOKEN --repo "$repo"
 unset token
 gh variable set PROJECT_NUMBER --body "$project" --repo "$repo"
+# The shared workflow reads the token user's own boards unless PROJECT_OWNER
+# names another owner, such as an organization.
+if [[ ${owner:l} != ${login:l} ]]; then
+  gh variable set PROJECT_OWNER --body "$owner" --repo "$repo"
+fi
 
 # 4. Standard caller workflows (shared logic stays in GemsForge/.github).
 "$here/scripts/install-callers.sh" "$checkout"

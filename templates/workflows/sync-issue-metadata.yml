@@ -1,7 +1,8 @@
 # Managed by GemsForge/.github — do not edit here. Change the shared workflows
 # instead: https://github.com/GemsForge/.github
-# Per-repository settings: repository variable PROJECT_NUMBER and secret
-# PROJECTS_TOKEN (both optional; without them the Project board is skipped).
+# Per-repository settings: repository variables PROJECT_NUMBER and PROJECT_OWNER
+# and secret PROJECTS_TOKEN (all optional; without PROJECT_NUMBER the Project
+# board is skipped, and without PROJECT_OWNER the token user's own board is used).
 name: Sync issue and pull request metadata
 
 on:
@@ -53,6 +54,7 @@ jobs:
       blocked_by: ${{ inputs.blocked_by || '' }}
       blocking: ${{ inputs.blocking || '' }}
       project-number: ${{ vars.PROJECT_NUMBER || '' }}
+      project-owner: ${{ vars.PROJECT_OWNER || '' }}
     # Pass only the Project token; inherit would hand every secret to the shared code.
     secrets:
       PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}

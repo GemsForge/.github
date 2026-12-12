@@ -11,10 +11,13 @@ name: Sync issue and pull request metadata
 # 3. Pull requests should also include `Closes #165` (or equivalent) in the body.
 # 4. When a pull request opens or is reopened, copy the issue's assignee,
 #    labels, and milestone to the pull request.
-# 5. If project-number is supplied, add the issue and PR to the authenticated
-#    user's Project and reconcile Status. Repository metadata sync works without it.
+# 5. If project-number is supplied, add the issue and PR to that Project and
+#    reconcile Status. Without project-owner it is the authenticated user's
+#    Project; with project-owner it is that organization's or user's Project.
+#    Repository metadata sync works without either.
 # 6. Project mutations use PROJECTS_TOKEN because GITHUB_TOKEN cannot update
-#    user-owned Projects.
+#    Projects. A caller in another owner's repository must pass PROJECTS_TOKEN
+#    by name: `secrets: inherit` only reaches workflows with the same owner.
 # 7. A merged same-repository pull request deletes its source branch after
 #    metadata and project reconciliation; closed-but-unmerged and fork branches remain.
 #
@@ -82,7 +85,12 @@ on:
         type: string
         default: ""
       project-number:
-        description: User-owned Project number. Blank skips Project synchronization.
+        description: Project number. Blank skips Project synchronization.
+        required: false
+        type: string
+        default: ""
+      project-owner:
+        description: Login of the organization or user that owns the Project. Blank uses the token user's own Projects.
         required: false
         type: string
         default: ""
@@ -111,6 +119,7 @@ jobs:
           BLOCKING: ${{ inputs.blocking }}
           PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
           PROJECT_NUMBER: ${{ inputs.project-number }}
+          PROJECT_OWNER: ${{ inputs.project-owner }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -333,6 +342,11 @@ jobs:
               return;
             } else {
             const projectNumber = Number(projectNumberText);
+            const projectOwner = String(process.env.PROJECT_OWNER ?? "").trim();
+            if (projectOwner && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(projectOwner)) {
+              core.setFailed("project-owner must be a GitHub organization or user login.");
+              return;
+            }
             const projectApi = async (query, variables) => {
               // Use fetch so Octokit's GITHUB_TOKEN auth hook cannot replace
               // Use PROJECTS_TOKEN rather than the repository-scoped token.
@@ -379,13 +393,44 @@ jobs:
                 const message = error instanceof Error ? error.message : String(error);
                 if (/(Resource not accessible|GraphQL HTTP (401|403)|\b(401|403)\b)/i.test(message)) {
                   core.setFailed(
-                    "PROJECTS_TOKEN cannot access user-owned Projects. Ensure it has Projects read/write permission and repository access; do not use GITHUB_TOKEN.",
+                    "PROJECTS_TOKEN cannot access the configured Project. Ensure it has Projects read/write permission, repository access and, for an organization Project, access to that organization; do not use GITHUB_TOKEN.",
                   );
                 }
                 throw error;
               }
             };
 
+            let project;
+            if (projectOwner) {
+              // An explicit owner may be an organization or a user, so ask for the
+              // repository owner and read projectV2 from whichever type it is.
+              const ownerQuery = `query($login: String!, $number: Int!) {
+                repositoryOwner(login: $login) {
+                  __typename
+                  ... on Organization { projectV2(number: $number) { id number title } }
+                  ... on User { projectV2(number: $number) { id number title } }
+                }
+              }`;
+              let ownerData;
+              try {
+                ownerData = await projectApi(ownerQuery, { login: projectOwner, number: projectNumber });
+              } catch (error) {
+                core.setFailed(
+                  `PROJECTS_TOKEN could not read Project #${projectNumber} owned by ${projectOwner}: ` +
+                  (error instanceof Error ? error.message : String(error)),
+                );
+                return;
+              }
+              project = ownerData?.repositoryOwner?.projectV2 ?? undefined;
+              if (!project) {
+                core.setFailed(
+                  ownerData?.repositoryOwner
+                    ? `Project #${projectNumber} was not found for ${projectOwner}. Check the project number and token access.`
+                    : `No organization or user named ${projectOwner} is visible to PROJECTS_TOKEN.`,
+                );
+                return;
+              }
+            } else {
             // Enumerate the authenticated user's visible projects, then select the
             // documented user-owned project by title. This also lets
             // the failure message distinguish a token-access problem from a
@@ -401,7 +446,7 @@ jobs:
 
             const projectData = await projectApi(projectQuery, {});
             const visibleProjects = projectData.viewer?.projectsV2?.nodes ?? [];
-            const project = visibleProjects.find(
+            project = visibleProjects.find(
               (candidate) => candidate.number === projectNumber,
             );
 
@@ -413,6 +458,7 @@ jobs:
                 `PROJECTS_TOKEN authenticated as ${projectData.viewer?.login ?? "unknown"} but could not see Project #${projectNumber}. Visible projects: ${visibleProjectSummary}. Check the project number and token access.`,
               );
               return;
+            }
             }
 
             const itemQuery = `query($projectId: ID!, $cursor: String) {
