@@ -1,0 +1,109 @@
+name: Release shared workflows
+
+# Manual release of this repository's reusable workflows (see README,
+# "Versioning"). Tags the head of main as vX.Y.Z and moves the major tag vX
+# (the one every caller pins) to the same commit.
+#
+# Run it from the Actions tab or the GitHub mobile app (Actions > Release shared
+# workflows > Run workflow), or from the API:
+#   gh api -X POST repos/GemsForge/.github/actions/workflows/release.yml/dispatches \
+#     -f ref=main -f 'inputs[version]=1.8.0'
+#
+# The "Protect release tags" ruleset lets only admins update v* tags, so the
+# push uses PROJECTS_TOKEN (the owner's classic PAT, repo scope) rather than
+# GITHUB_TOKEN. Every check runs before anything is pushed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New version, X.Y.Z (for example 1.8.0). Must be newer than the latest tag.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-shared-workflows
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag main and move the major tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Refuse runs that aren't from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from main (it ran from $GITHUB_REF)."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ secrets.PROJECTS_TOKEN }}
+
+      - name: Check the version
+        id: check
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION#v}"
+          if ! [[ "$version" =~ ^([1-9][0-9]*|0)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Version must look like 1.8.0 (got '$INPUT_VERSION')."
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag already exists."
+            exit 1
+          fi
+          latest=$(git tag -l 'v*.*.*' | sort -V | tail -1)
+          if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -1)" != "$tag" ]; then
+            echo "::error::$tag is not newer than the latest release, $latest."
+            exit 1
+          fi
+          {
+            echo "tag=$tag"
+            echo "major=v$major"
+            echo "sha=$(git rev-parse HEAD)"
+            echo "latest=${latest:-none}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Tag and move the major tag
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+          MAJOR: ${{ steps.check.outputs.major }}
+          SHA: ${{ steps.check.outputs.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          git config user.name "Gem Code"
+          git config user.email "114959173+GemsForge@users.noreply.github.com"
+          git tag -a "$TAG" "$SHA" -m "$TAG (released by $ACTOR via the release workflow)"
+          git tag -fa "$MAJOR" "$SHA" -m "$MAJOR -> $TAG"
+          git push origin "refs/tags/$TAG"
+          git push --force origin "refs/tags/$MAJOR"
+
+      - name: Confirm
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+          MAJOR: ${{ steps.check.outputs.major }}
+          SHA: ${{ steps.check.outputs.sha }}
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          set -euo pipefail
+          for t in "$TAG" "$MAJOR"; do
+            remote=$(git ls-remote origin "refs/tags/$t^{}" | cut -f1)
+            if [ "$remote" != "$SHA" ]; then
+              echo "::error::$t points at '$remote', expected $SHA."
+              exit 1
+            fi
+          done
+          echo "Released $TAG (previous $LATEST). $MAJOR now points at ${SHA:0:7}." >> "$GITHUB_STEP_SUMMARY"
