@@ -27,6 +27,8 @@ jobs:
         run: node --test scripts/commit-policy.test.mjs
       - name: Cloudflare deploy and smoke scripts
         run: node --test scripts/cloudflare/cloudflare.test.mjs
+      - name: AI footer cleanup script
+        run: python3 -m unittest discover -s scripts -v
       - name: Caller templates reference the current major version
         run: |
           bad=$(grep -L 'GemsForge/.github/.github/workflows/.*@v1$' templates/workflows/*.yml templates/cloudflare-site/*.yml || true)
