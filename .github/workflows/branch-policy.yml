@@ -48,20 +48,29 @@ jobs:
               core.setFailed(`Pull requests must target ${bases.join(" or ") || "the default branch"}.`);
               return;
             }
-            const branchPattern = /^(feat|fix|docs|refactor|test|chore|ci|build|perf|style)\/[1-9][0-9]*-[a-z0-9][a-z0-9-]*$/;
+            // <type>/<KEY>-<issue>-<description>, e.g. feat/PORT-399-add-release-button.
+            // The older <type>/<issue>-<description> still passes during the move to keys.
+            const branchPattern = /^(feat|fix|docs|refactor|test|chore|ci|build|perf|style)\/(?:[A-Z]{4,5}-)?[1-9][0-9]*-[a-z0-9][a-z0-9-]*$/;
             if (!branchPattern.test(pr.head.ref)) {
-              core.setFailed("Branch must match <type>/<issue-number>-<short-description>.");
+              core.setFailed("Branch must match <type>/<KEY>-<issue-number>-<short-description>, e.g. feat/PORT-399-add-release-button.");
               return;
             }
             // A PR into the production branch (master or main, when that isn't the
             // default branch) is a release: it must come from a release branch cut
-            // from staging, chore/<issue>-release-<YYYY-MM-DD> (platform decisions/0009).
-            const releaseBranch = /^chore\/[1-9][0-9]*-release-[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+            // from staging, chore/<KEY>-<issue>-release-<YYYY-MM-DD> (platform decisions/0009).
+            const releaseBranch = /^chore\/(?:[A-Z]{4,5}-)?[1-9][0-9]*-release-[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
             if (["master", "main"].includes(pr.base.ref) && pr.base.ref !== defaultBranch && !releaseBranch.test(pr.head.ref)) {
-              core.setFailed(`Pull requests into ${pr.base.ref} are releases: the branch must match chore/<issue-number>-release-<YYYY-MM-DD>, cut from staging.`);
+              core.setFailed(`Pull requests into ${pr.base.ref} are releases: the branch must match chore/<KEY>-<issue-number>-release-<YYYY-MM-DD>, cut from staging.`);
               return;
             }
-            const issue = pr.head.ref.match(/^[^/]+\/(\d+)-/)[1];
+            const [, branchKey, issue] = pr.head.ref.match(/^[^/]+\/(?:([A-Z]{4,5})-)?(\d+)-/);
+            // The commit policy checks the PR title's key against this repository;
+            // the branch must carry the same key and number as the title.
+            const titleRef = (pr.title || "").match(/^[a-z]+\([a-z0-9-]+\): (?:([A-Z]{4,5})-|#)(\d+) /);
+            if (branchKey && titleRef && (titleRef[1] !== branchKey || titleRef[2] !== issue)) {
+              core.setFailed(`Branch ${branchKey}-${issue} does not match the PR title's ${titleRef[1] ? titleRef[1] + "-" : "#"}${titleRef[2]}.`);
+              return;
+            }
             const body = pr.body || "";
             if (process.env.REQUIRE_CLOSING === "true") {
               if (!new RegExp(`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\\s+#${issue}\\b`, "i").test(body)) {

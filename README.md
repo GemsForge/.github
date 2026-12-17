@@ -56,8 +56,8 @@ gh variable set ALLOWED_BASE_BRANCHES --body "master,master-toolkit" --repo Gems
 `branch-policy.yml` fails a pull request when any of these is wrong:
 
 - **Base:** the PR targets a branch outside `ALLOWED_BASE_BRANCHES` (or the default branch when that is blank).
-- **Branch name:** the head branch isn't `<type>/<issue-number>-<short-description>`. Example: `fix/533-policy-on-pull-request`.
-- **Release branch:** a PR into `master` or `main`, where that isn't the default branch, isn't from `chore/<issue-number>-release-<YYYY-MM-DD>` (GemsForge/platform `decisions/0009`). Example: `chore/526-release-2026-12-12` passes; `chore/526-promote-staging` fails.
+- **Branch name:** the head branch isn't `<type>/<KEY>-<issue-number>-<short-description>`, or its key and number differ from the PR title's. Example: `fix/GHUB-533-policy-on-pull-request`. The older `fix/533-…` still passes during the move to keys.
+- **Release branch:** a PR into `master` or `main`, where that isn't the default branch, isn't from `chore/<KEY>-<issue-number>-release-<YYYY-MM-DD>` (GemsForge/platform `decisions/0009`). Example: `chore/PORT-526-release-2026-12-12` passes; `chore/PORT-526-promote-staging` fails.
 - **Issue link:** the PR body doesn't reference the branch's issue (`Closes #N` when `REQUIRE_CLOSING_KEYWORD` is `true`).
 
 **Callers must use `pull_request`:** GitHub refuses `pull_request_target` on public repositories, so a caller on that trigger ends in `startup_failure`, adds no check to the PR, and the policy silently never runs. Re-run `scripts/install-callers.sh` on any repository whose `gemsforge-policy.yml` still says `pull_request_target`.
@@ -69,7 +69,7 @@ gh variable set ALLOWED_BASE_BRANCHES --body "master,master-toolkit" --repo Gems
 | State | Status |
 | --- | --- |
 | Issue with no branch or PR | Backlog |
-| Branch `<type>/<issue>-…` exists | In progress |
+| Branch `<type>/<KEY>-<issue>-…` exists | In progress |
 | Open PR (draft included) | In review |
 | The latest verdict on the PR's **current head commit** is an approval | Approved |
 | Closing PR merged, story closed | Done |
@@ -144,7 +144,7 @@ A story has two layers:
 - **The owner writes** Story (`As the owner, I want …, so …`) and Outcome, plus optional Acceptance criteria and Notes.
 - **An agent adds** a `## Plan` section before work starts: Scope, Non-goals, Acceptance criteria, Verification, Risks, Delivery checks and Relationships. The rule is in the shared AGENTS block and the `refine-story` skill in [GemsForge/platform](https://github.com/GemsForge/platform).
 
-Title: `type(scope): #<issue> imperative description`. Add the type label, the scope label and the repository's own milestone. A repository that adds its own issue templates replaces this one entirely, so copy `story.md` into it as well.
+Title: `type(scope): KEY-<issue> imperative description`, for example `feat(dashboard): PORT-399 add release button`. KEY is the repository's project key from `scripts/commit-policy.json` (`keys`); `#<issue>` still passes until its `hashFormUntil` date. Add the type label, the scope label and the repository's own milestone. A repository that adds its own issue templates replaces this one entirely, so copy `story.md` into it as well.
 
 ## Branch protection check names
 

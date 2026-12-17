@@ -15,13 +15,44 @@ const oidPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const zero = (oid) => /^0+$/.test(oid);
 const git = (args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-/** Validates only the first line; optional body text is not executable input. */
-export function validateSubject(subject, rules = policy) {
-  const match = /^([a-z]+)\(([a-z][a-z0-9-]*)\): #([1-9]\d*) (.+)$/.exec(subject);
-  if (!match) return [`Expected ${rules.format}; use lowercase type/scope and a positive issue number.`];
+/** The repository's project key ("PORT"), from the shared keys map. */
+export function repoKey(repo, rules = policy) {
+  if (!repo) return undefined;
+  const wanted = repo.toLowerCase();
+  const found = Object.entries(rules.keys ?? {}).find(([name]) => name.toLowerCase() === wanted);
+  return found?.[1];
+}
+
+/** owner/repo of this checkout: GITHUB_REPOSITORY in CI, else the origin remote. */
+export function currentRepo() {
+  if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY;
+  try {
+    const url = git(["remote", "get-url", "origin"]);
+    return /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url)?.[1];
+  } catch { return undefined; }
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Validates only the first line; optional body text is not executable input.
+ * The issue reference is the repository's project key and number (PORT-399).
+ * The older "#399" form passes until rules.hashFormUntil, so open work can land.
+ */
+export function validateSubject(subject, rules = policy, { repo = currentRepo(), date = today() } = {}) {
+  const match = /^([a-z]+)\(([a-z][a-z0-9-]*)\): (?:([A-Z]{4,5})-|#)([1-9]\d*) (.+)$/.exec(subject);
+  if (!match) return [`Expected ${rules.format}; use lowercase type/scope, the project key in capitals and a positive issue number.`];
   const errors = [];
   if (!rules.types.includes(match[1])) errors.push(`Unapproved type '${match[1]}'. Allowed: ${rules.types.join(", ")}.`);
-  const description = match[4];
+  const expected = repoKey(repo, rules);
+  const known = Object.values(rules.keys ?? {});
+  if (match[3]) {
+    if (expected && match[3] !== expected) errors.push(`Wrong project key '${match[3]}'. This repository's key is ${expected}.`);
+    else if (!expected && known.length && !known.includes(match[3])) errors.push(`Unknown project key '${match[3]}'. Keys: ${known.join(", ")}.`);
+  } else if (expected && rules.hashFormUntil && date >= rules.hashFormUntil) {
+    errors.push(`Use the project key: ${expected}-${match[4]}, not #${match[4]}.`);
+  }
+  const description = match[5];
   if (description.trim() !== description || !/^[a-z][a-z0-9-]*(?:\s+\S.*)?$/.test(description) || /[\x00-\x1f\x7f]/.test(description)) {
     errors.push("Description must be nonblank, start with a lowercase word, and have no surrounding whitespace/control characters. Use an imperative verb.");
   }
