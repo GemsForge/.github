@@ -1,7 +1,8 @@
 name: Commit policy
 
 # Reusable. Call from push and pull_request events.
-# Policy: type(scope): #issue short imperative description.
+# Policy: type(scope): KEY-issue short imperative description (PORT-399).
+# Keys live in scripts/commit-policy.json; "#issue" passes until hashFormUntil.
 # The validator lives in this repository (scripts/commit-policy.mjs) and is
 # checked out at the same commit as this workflow, so callers stay in sync.
 # A caller may keep its own grandfathering baseline in one of:

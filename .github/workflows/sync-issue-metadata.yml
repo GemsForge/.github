@@ -131,7 +131,7 @@ jobs:
               return;
             }
             const branchIssueNumber = (ref) => Number((ref ?? "").match(
-              /^(?:feat|fix|docs|refactor|test|chore|ci|build|perf|style)\/(\d+)(?:-|$)/i,
+              /^(?:feat|fix|docs|refactor|test|chore|ci|build|perf|style)\/(?:[A-Z]{4,5}-)?(\d+)(?:-|$)/i,
             )?.[1]) || undefined;
             const createdBranchIssue = context.eventName === "create"
               ? branchIssueNumber(context.payload.ref) : undefined;

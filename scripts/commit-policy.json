@@ -8,6 +8,20 @@
     "chore",
     "ci"
   ],
-  "format": "type(scope): #issue short imperative description",
-  "example": "chore(ci): #123 enforce commit message policy"
+  "format": "type(scope): KEY-issue short imperative description",
+  "example": "chore(ci): GHUB-123 enforce commit message policy",
+  "hashFormUntil": "2027-01-01",
+  "keys": {
+    "GemsForge/aura-logbook-api": "AURA",
+    "GemsForge/professional-portfolio": "PORT",
+    "GemsForge/platform": "PLAT",
+    "GemsForge/ui": "GFUI",
+    "GemsForge/.github": "GHUB",
+    "GemsForge/repo-template": "TMPL",
+    "GemsForge/GemsForgeAPI": "GLIFE",
+    "GemsForge/dev-wiki-api": "WIKI",
+    "GemsForge-LLC/tax-client-platform": "CTAX",
+    "GemsForge/cs-notion-automations": "NOTN",
+    "GemsForge/Chromalock": "CHRMA"
+  }
 }
