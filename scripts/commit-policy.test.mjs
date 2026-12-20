@@ -67,6 +67,11 @@ test("the project key must be this repository's key", () => {
   }
   assert.equal(repoKey("gemsforge/Professional-Portfolio"), "PORT");
 });
+test("the Apps Script repository uses SCRPT", () => {
+  const scripts = { repo: "GemsForge/apps-script", date: "2026-12-20" };
+  assert.deepEqual(validateSubject("chore(scripts): SCRPT-1 import the budget tracker script", policy, scripts), []);
+  assert.match(validateSubject("chore(scripts): PLAT-1 import the budget tracker script", policy, scripts).join(), /key is SCRPT/);
+});
 test("the older #issue form passes only until hashFormUntil", () => {
   const repo = "GemsForge/aura-logbook-api";
   assert.deepEqual(validateSubject("fix(api): #521 keep the console open", policy, { repo, date: "2026-12-31" }), []);

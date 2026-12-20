@@ -22,6 +22,7 @@
     "GemsForge/dev-wiki-api": "WIKI",
     "GemsForge-LLC/tax-client-platform": "CTAX",
     "GemsForge/cs-notion-automations": "NOTN",
-    "GemsForge/Chromalock": "CHRMA"
+    "GemsForge/Chromalock": "CHRMA",
+    "GemsForge/apps-script": "SCRPT"
   }
 }
