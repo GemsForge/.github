@@ -68,7 +68,7 @@ test("the project key must be this repository's key", () => {
   assert.equal(repoKey("gemsforge/Professional-Portfolio"), "PORT");
 });
 test("the Apps Script repository uses SCRPT", () => {
-  const scripts = { repo: "GemsForge/apps-script", date: "2026-12-20" };
+  const scripts = { repo: "GemsForge-LLC/apps-script", date: "2026-12-20" };
   assert.deepEqual(validateSubject("chore(scripts): SCRPT-1 import the budget tracker script", policy, scripts), []);
   assert.match(validateSubject("chore(scripts): PLAT-1 import the budget tracker script", policy, scripts).join(), /key is SCRPT/);
 });
