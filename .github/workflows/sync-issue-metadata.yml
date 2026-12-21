@@ -27,7 +27,8 @@ name: Sync issue and pull request metadata
 # - Approved review, or a trusted QA-PP comment verdict, on the PR's current
 #   head commit: Approved. New commits or a later Changes requested verdict
 #   return it to In review.
-# - A merged closing PR closes the story, so issue and PR become Done.
+# - A closing PR merged into staging (or the default branch) closes the story,
+#   so issue and PR become Done; a release to master is not needed.
 # - PR closed without merge: In progress unless another related PR is open.
 # - Reconciliation checks live PRs/branches so late events do not regress review.
 # - Tags and branches without an issue number are ignored.
@@ -227,19 +228,23 @@ jobs:
             const issue = (await github.rest.issues.get({
               ...context.repo, issue_number: issueNumber,
             })).data;
+            // A story is done once its PR merges into staging (owner decision,
+            // 21 Dec 2026, GemsForge/.github#37): close it on a merge into
+            // staging or the default branch, even when the default is master.
             const defaultBranch = context.payload.repository?.default_branch;
-            const mergedToDefault = Boolean(pullRequest?.merged &&
-              pullRequest.base?.ref === defaultBranch);
+            const closingBases = new Set(["staging", defaultBranch].filter(Boolean));
+            const mergedToClosingBase = Boolean(pullRequest?.merged &&
+              closingBases.has(pullRequest.base?.ref));
             const closesIssueOnMerge = [...((pullRequest?.body ?? "").matchAll(
               /(?:^|\s)(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s+#([1-9]\d*)\b/gi,
             ))].some((match) => Number(match[1]) === issueNumber);
-            if (mergedToDefault && closesIssueOnMerge && issue.state !== "closed") {
+            if (mergedToClosingBase && closesIssueOnMerge && issue.state !== "closed") {
               await github.rest.issues.update({
                 ...context.repo, issue_number: issueNumber,
                 state: "closed", state_reason: "completed",
               });
               issue.state = "closed";
-              core.notice("Closed issue #" + issueNumber + " after its closing PR merged into the default branch.");
+              core.notice("Closed issue #" + issueNumber + " after its closing PR merged into " + pullRequest.base.ref + ".");
             }
             if (issue.pull_request) throw new Error("The working item must be an issue, not a PR.");
 
@@ -713,7 +718,7 @@ jobs:
 
             // Remove only the repository branch that produced a merged PR.
             // Closed-but-unmerged PRs retain their source branch for recovery.
-            if (mergedToDefault) {
+            if (mergedToClosingBase) {
               const sourceBranch = pullRequest.head?.ref;
               const sourceRepository = pullRequest.head?.repo?.full_name;
               const defaultBranch = context.payload.repository?.default_branch;

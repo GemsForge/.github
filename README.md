@@ -72,7 +72,9 @@ gh variable set ALLOWED_BASE_BRANCHES --body "master,master-toolkit" --repo Gems
 | Branch `<type>/<KEY>-<issue>-…` exists | In progress |
 | Open PR (draft included) | In review |
 | The latest verdict on the PR's **current head commit** is an approval | Approved |
-| Closing PR merged, story closed | Done |
+| Closing PR merged into `staging` (or the default branch), story closed | Done |
+
+**A story closes when its PR merges into `staging`** (owner decision, 21 Dec 2026, #37). The workflow closes it on a merge into `staging` or the default branch, so a story never waits for a release to `master`. A merge into any other branch leaves it open.
 
 A verdict is either a real GitHub review (Approve or Request changes), or a **comment review whose first line is the QA verdict line**. Use the comment form because GitHub blocks self-approval, and every GemsForge agent works as the account that opened the PR:
 

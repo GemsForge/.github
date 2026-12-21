@@ -232,6 +232,12 @@ test("a merged closing PR closes the issue on main and marks delivery", async ()
   assert.equal(f.issues.get(170).state, "closed");
   assert.deepEqual(f.statuses.map((value) => value.status), ["Done", "Done"]);
 });
+test("a closing PR merged into staging closes the issue when the default is master", async () => {
+  const f = fixture(); Object.assign(f.pr, { merged: true, state: "closed", base: { ref: "staging" } });
+  await f.run({ PR_NUMBER: "169" }, { repository: { default_branch: "master" } });
+  assert.equal(f.issues.get(170).state, "closed");
+  assert.deepEqual(f.statuses.map((value) => value.status), ["Done", "Done"]);
+});
 test("a closing reference on an unmerged PR does not close the issue", async () => {
   const f = fixture(); f.pr.state = "closed";
   await f.run({ PR_NUMBER: "169" });
