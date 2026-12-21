@@ -718,7 +718,8 @@ jobs:
 
             // Remove only the repository branch that produced a merged PR.
             // Closed-but-unmerged PRs retain their source branch for recovery.
-            if (mergedToClosingBase) {
+            // Branch cleanup still follows merges into the default branch only.
+            if (pullRequest?.merged && pullRequest.base?.ref === defaultBranch) {
               const sourceBranch = pullRequest.head?.ref;
               const sourceRepository = pullRequest.head?.repo?.full_name;
               const defaultBranch = context.payload.repository?.default_branch;
