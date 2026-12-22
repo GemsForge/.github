@@ -73,8 +73,11 @@ gh variable set ALLOWED_BASE_BRANCHES --body "master,master-toolkit" --repo Gems
 | Open PR (draft included) | In review |
 | The latest verdict on the PR's **current head commit** is an approval | Approved |
 | Closing PR merged into `staging` (or the default branch), story closed | Done |
+| Release PR merged into `master` or `main`, release story closed | Done |
 
 **A story closes when its PR merges into `staging`** (owner decision, 21 Dec 2026, #37). The workflow closes it on a merge into `staging` or the default branch, so a story never waits for a release to `master`. A merge into any other branch leaves it open.
+
+**A release story closes when its release PR merges into `master` or `main`.** The PR must come from `chore/<KEY>-<issue>-release-<YYYY-MM-DD>` and say `Closes #<issue>`. Only that story closes, and the release branch isn't deleted. Example: `chore/GFUI-165-release-2026-12-22` merged into `master` with `Closes #165` closes #165.
 
 A verdict is either a real GitHub review (Approve or Request changes), or a **comment review whose first line is the QA verdict line**. Use the comment form because GitHub blocks self-approval, and every GemsForge agent works as the account that opened the PR:
 
