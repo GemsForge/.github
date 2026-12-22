@@ -138,7 +138,7 @@ function fixture() {
     } },
     { env: { PROJECTS_TOKEN: "fake-project-token", PROJECT_NUMBER: "7", ...env } }, fetch,
   );
-  return { run, writes, notices, parents, dependencies, issues, projects, pr,
+  return { run, github, writes, notices, parents, dependencies, issues, projects, pr,
     openPulls, branches, statuses, options, reviews,
     statusWrites: () => statusWrites, failures: () => failures,
     ownerLookups, projectIds, viewerLookups: () => viewerLookups };
@@ -237,6 +237,47 @@ test("a closing PR merged into staging closes the issue when the default is mast
   await f.run({ PR_NUMBER: "169" }, { repository: { default_branch: "master" } });
   assert.equal(f.issues.get(170).state, "closed");
   assert.deepEqual(f.statuses.map((value) => value.status), ["Done", "Done"]);
+});
+// Release PRs: base master/main while the default branch is staging.
+const releaseRun = async (changes = {}) => {
+  const f = fixture(), deleted = [];
+  f.github.rest.git = { deleteRef: async ({ ref }) => { deleted.push(ref); } };
+  Object.assign(f.pr, { merged: true, state: "closed", base: { ref: "master" } }, changes);
+  f.pr.head = { ref: "chore/GHUB-170-release-2026-12-22",
+    repo: { full_name: "GemsForge/dev-wiki-api" }, ...changes.head };
+  await f.run({ PR_NUMBER: "169" }, { repository: { default_branch: "staging" } });
+  return { ...f, deleted };
+};
+test("a merged release PR closes its release story and keeps its branch", async () => {
+  for (const base of ["master", "main"]) {
+    for (const ref of ["chore/GHUB-170-release-2026-12-22", "chore/170-release-2026-12-22"]) {
+      const f = await releaseRun({ base: { ref: base }, head: { ref },
+        body: "Closes #170\n\nShips #171. Fixes #172" });
+      const closes = f.writes.filter((write) => write.args.state === "closed");
+      assert.deepEqual(closes.map(({ args }) => [args.issue_number, args.state_reason]),
+        [[170, "completed"]], base + " " + ref);
+      assert.deepEqual(f.statuses.map((value) => value.status), ["Done", "Done"]);
+      assert.deepEqual(f.deleted, []);
+    }
+  }
+});
+test("unmerged, unlinked and non-release PRs into master close nothing", async () => {
+  for (const changes of [
+    { merged: false },
+    { body: "Release for #170" },
+    { head: { ref: "fix/GHUB-170-hotfix" } },
+    { head: { ref: "chore/GHUB-170-release-2026-13-22" } },
+    { base: { ref: "release" } },
+  ]) {
+    const f = await releaseRun(changes);
+    assert.equal(f.issues.get(170).state, "open", JSON.stringify(changes));
+    assert.deepEqual(f.deleted, []);
+  }
+});
+test("a story PR merged into the default branch still closes and deletes its branch", async () => {
+  const f = await releaseRun({ base: { ref: "staging" }, head: { ref: "fix/GHUB-170-example" } });
+  assert.equal(f.issues.get(170).state, "closed");
+  assert.deepEqual(f.deleted, ["heads/fix/GHUB-170-example"]);
 });
 test("a closing reference on an unmerged PR does not close the issue", async () => {
   const f = fixture(); f.pr.state = "closed";

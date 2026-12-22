@@ -29,6 +29,8 @@ name: Sync issue and pull request metadata
 #   return it to In review.
 # - A closing PR merged into staging (or the default branch) closes the story,
 #   so issue and PR become Done; a release to master is not needed.
+# - A release PR (chore/<KEY>-<issue>-release-<YYYY-MM-DD>) merged into master or
+#   main closes its own release story the same way.
 # - PR closed without merge: In progress unless another related PR is open.
 # - Reconciliation checks live PRs/branches so late events do not regress review.
 # - Tags and branches without an issue number are ignored.
@@ -233,8 +235,14 @@ jobs:
             // staging or the default branch, even when the default is master.
             const defaultBranch = context.payload.repository?.default_branch;
             const closingBases = new Set(["staging", defaultBranch].filter(Boolean));
+            // A release story's PR never reaches those branches, so close it when
+            // its release branch merges into master or main. Keep the pattern the
+            // same as releaseBranch in branch-policy.yml.
+            const releaseBranch = /^chore\/(?:[A-Z]{4,5}-)?[1-9][0-9]*-release-[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+            const isReleasePr = ["master", "main"].includes(pullRequest?.base?.ref) &&
+              releaseBranch.test(pullRequest.head?.ref ?? "");
             const mergedToClosingBase = Boolean(pullRequest?.merged &&
-              closingBases.has(pullRequest.base?.ref));
+              (closingBases.has(pullRequest.base?.ref) || isReleasePr));
             const closesIssueOnMerge = [...((pullRequest?.body ?? "").matchAll(
               /(?:^|\s)(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s+#([1-9]\d*)\b/gi,
             ))].some((match) => Number(match[1]) === issueNumber);
