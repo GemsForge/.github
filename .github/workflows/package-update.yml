@@ -1,0 +1,79 @@
+name: Shared package update
+
+# Reusable. Checks a GemsForge package for a newer GitHub release and opens, or
+# updates, one story and one ready pull request in the calling repository.
+# The logic is scripts/package-update/package-update.mjs; the setup guide is in
+# the README, "Shared package updates".
+#
+# It writes with PROJECTS_TOKEN (classic PAT, repo scope), because a pull
+# request opened with the built-in GITHUB_TOKEN starts no checks. It never
+# merges or deploys, and only the script's own step sees the token.
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: Package to keep up to date, for example @gemsforge/messenger
+        type: string
+        required: true
+      source-repository:
+        description: Repository whose releases carry the package file and its checksum
+        type: string
+        default: GemsForge/ui
+      base-branch:
+        description: Branch the pull request targets
+        type: string
+        default: staging
+      milestone:
+        description: Title of an open milestone for the story; blank for none
+        type: string
+        default: ""
+      node-version:
+        description: Node.js version whose npm writes package-lock.json. Use the repository's own.
+        type: string
+        default: "22"
+      dry-run:
+        description: Show the pull request in the run summary without writing to GitHub
+        type: boolean
+        default: false
+    secrets:
+      PROJECTS_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Open or update the package pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Two runs at once could each open a story.
+    concurrency:
+      group: package-update-${{ inputs.package }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.base-branch }}
+          persist-credentials: false
+      - name: Check out shared scripts
+        uses: actions/checkout@v7
+        with:
+          repository: GemsForge/.github
+          ref: ${{ github.job_workflow_sha }}
+          path: .gemsforge-shared
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: Check for a newer release
+        env:
+          GH_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
+          PACKAGE: ${{ inputs.package }}
+          SOURCE_REPOSITORY: ${{ inputs.source-repository }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
+          MILESTONE: ${{ inputs.milestone }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: node .gemsforge-shared/scripts/package-update/package-update.mjs

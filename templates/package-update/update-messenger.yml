@@ -1,0 +1,31 @@
+# Installed from GemsForge/.github templates/package-update. Edit only the
+# `with:` values for this repository; the logic lives in the shared workflow.
+name: Update shared messenger
+
+# Daily, and on demand from the Actions tab. GitHub runs a schedule only from
+# the default branch, and pauses it in a public repository after 60 days
+# without activity.
+on:
+  schedule:
+    - cron: "41 11 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Show the pull request without opening it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  messenger:
+    uses: GemsForge/.github/.github/workflows/package-update.yml@v1
+    with:
+      package: "@gemsforge/messenger"
+      base-branch: staging
+      milestone: ""              # title of an open milestone, or blank
+      dry-run: ${{ inputs.dry-run == true }}
+    # By name: only this token is passed, never every secret.
+    secrets:
+      PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}

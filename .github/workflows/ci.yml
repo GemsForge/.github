@@ -31,8 +31,23 @@ jobs:
         run: python3 -m unittest discover -s scripts -v
       - name: Caller templates reference the current major version
         run: |
-          bad=$(grep -L 'GemsForge/.github/.github/workflows/.*@v1$' templates/workflows/*.yml templates/cloudflare-site/*.yml || true)
+          bad=$(grep -L 'GemsForge/.github/.github/workflows/.*@v1$' templates/workflows/*.yml templates/cloudflare-site/*.yml templates/package-update/*.yml || true)
           if [ -n "$bad" ]; then echo "Callers not pinned to @v1: $bad"; exit 1; fi
+
+  package-update:
+    name: Test shared package updates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22 # The sites' version: its npm writes their lock files.
+          package-manager-cache: false
+      - name: Shared package update script
+        run: node --test scripts/package-update/package-update.test.mjs
 
   actionlint:
     name: Lint workflows and caller templates
@@ -51,7 +66,7 @@ jobs:
           mkdir -p "$lint/.github/workflows"
           git init -q "$lint"
           cp .github/workflows/*.yml "$lint/.github/workflows/"
-          for f in templates/workflows/*.yml templates/cloudflare-site/*.yml; do
+          for f in templates/workflows/*.yml templates/cloudflare-site/*.yml templates/package-update/*.yml; do
             sed -E 's#GemsForge/.github/(.github/workflows/[^@]+)@v1#./\1#' "$f" > "$lint/.github/workflows/caller-$(basename "$f")"
           done
           # actionlint 1.7.7 does not yet know github.job_workflow_sha, which
