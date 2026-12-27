@@ -29,7 +29,7 @@ function pack(folder, name, version) {
 }
 
 /** A site on messenger 0.1.0, its Git remote, and a GitHub API stand-in. */
-async function site(t, versions = ["0.1.0"]) {
+async function site(t, { license = "UNLICENSED" } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "package-update-test-"));
   const remote = join(folder, "remote.git");
   const checkout = join(folder, "site");
@@ -41,7 +41,7 @@ async function site(t, versions = ["0.1.0"]) {
     writeFileSync(join(checkout, "vendor/gemsforge", file), bytes);
   }
   writeFileSync(join(checkout, "package.json"), json({
-    name: "site", version: "1.0.0", private: true,
+    name: "site", version: "1.0.0", private: true, license,
     dependencies: {
       [NAME]: "file:vendor/gemsforge/gemsforge-messenger-0.1.0.tgz",
       "@gemsforge/tokens": "file:vendor/gemsforge/gemsforge-tokens-0.5.0.tgz",
@@ -103,7 +103,7 @@ async function site(t, versions = ["0.1.0"]) {
       assets: [file, `${file}.sha256`].map((asset) => ({ name: asset, url: `${api}/assets/${asset}` })), ...extra,
     });
   };
-  for (const version of versions) release(version);
+  release("0.1.0");
 
   const run = (settings = {}) => new Promise((resolve) => {
     const child = spawn(process.execPath, [script], {
@@ -211,7 +211,7 @@ describe("the script, end to end", { concurrency: 4 }, () => {
   });
 
   test("a newer release updates the open pull request without a force-push", async (t) => {
-    const { state, release, run, onRemote, remoteGit } = await site(t);
+    const { state, release, run, onRemote, remoteGit } = await site(t, { license: "x".repeat(1_100_000) }); // Lock files over 1 MB must work too.
     release("0.2.0");
     await run();
     const first = remoteGit("rev-parse", branch);

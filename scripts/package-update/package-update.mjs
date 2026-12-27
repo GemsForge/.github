@@ -253,7 +253,9 @@ function gitIn(cwd, { server, token }) {
     GIT_CONFIG_KEY_0: `http.${server}/.extraheader`,
     GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
   };
-  return (...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  // Lock files can pass Node's 1 MB output default.
+  const options = { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 };
+  return (...args) => execFileSync("git", args, options).trim();
 }
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
