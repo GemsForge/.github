@@ -116,7 +116,7 @@ async function site(t, { license = "UNLICENSED" } = {}) {
     child.stderr.on("data", (chunk) => { output += chunk; });
     child.on("close", (code) => resolve({ code, output }));
   });
-  const onRemote = (ref, path) => execFileSync("git", ["show", `${ref}:${path}`], { cwd: remote, encoding: "utf8" });
+  const onRemote = (ref, path) => execFileSync("git", ["show", `${ref}:${path}`], { cwd: remote, encoding: "utf8", maxBuffer: 1e8 });
   const remoteGit = (...args) => execFileSync("git", args, { cwd: remote, encoding: "utf8" }).trim();
   return { state, release, run, onRemote, remoteGit, git };
 }
