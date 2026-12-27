@@ -16,7 +16,7 @@ your-repo/.github/workflows/            GemsForge/.github/.github/workflows/
 
 Repository-specific build and test workflows (`ci.yml`, `console-checks.yml`, `database-validation.yml`, …) stay in their own repositories.
 
-Cloudflare Worker sites (client websites) can also install a second, opt-in set of callers. See [Cloudflare site lifecycle](#cloudflare-site-lifecycle).
+Cloudflare Worker sites (client websites) can also install a second, opt-in set of callers. See [Cloudflare site lifecycle](#cloudflare-site-lifecycle). A site that uses a shared package can add one more. See [Shared package updates](#shared-package-updates).
 
 ## Versioning
 
@@ -42,7 +42,7 @@ Callers are identical everywhere. Differences live in repository variables and s
 | --- | --- | --- | --- |
 | `PROJECT_NUMBER` | variable | sync-issue-metadata | blank: Project board skipped |
 | `PROJECT_OWNER` | variable | sync-issue-metadata | blank: the token user's own Projects. Set it to the organization (or user) that owns the board, e.g. `GemsForge-LLC` |
-| `PROJECTS_TOKEN` | secret | sync-issue-metadata | classic PAT, `project` + `repo` |
+| `PROJECTS_TOKEN` | secret | sync-issue-metadata, package-update | classic PAT, `project` + `repo` |
 | `ALLOWED_BASE_BRANCHES` | variable | branch policy | blank: default branch only |
 | `REQUIRE_CLOSING_KEYWORD` | variable | branch policy | `false`: a plain `#N` is enough |
 | `Scripts/commit-policy.json` → `legacyBase` (read from the default branch) | file | commit policy | none: every commit is checked |
@@ -140,6 +140,60 @@ A deploy runs three jobs. **Guard** (no environment, no secrets) refuses a run w
 
 The callers pass `secrets: inherit` because environment secrets can only be read by the job that enters the environment, which is the shared job. Because every client's token passes through `@v1`, protect `v*` tags in this repository (Settings → Rules → Rulesets → a tag ruleset that restricts updates and deletions to admins). Per-client setup, first-deploy checklist and rollback: [Cloudflare site lifecycle runbook](https://github.com/GemsForge/platform/blob/staging/standards/cloudflare-site-lifecycle.md) in GemsForge/platform.
 
+## Shared package updates
+
+**What it does:** `package-update.yml` checks a GemsForge package for a newer GitHub release. When there is one, it opens one story and one ready pull request into `staging`. A person approves it; nothing merges or deploys by itself.
+
+```mermaid
+%% title: How a new package version reaches a site
+%% caption: The workflow stops at the pull request; a person approves the merge.
+flowchart TB
+  A[Daily schedule or Run workflow] --> B{Newer release?}
+  B -- no --> C[Stop]
+  B -- yes --> D{Checksum matches?}
+  D -- no --> E[Fail, nothing written]
+  D -- yes --> F{Pull request open?}
+  F -- no --> G[Open a story and a pull request]
+  F -- yes --> H[Add the new version to it]
+  G --> I[The site's own checks run]
+  H --> I
+  I --> J[A person approves the merge]
+```
+
+**Caption:** the workflow stops at the pull request; a person approves the merge.
+
+**Before you start:**
+
+- **The site** uses npm with a `package-lock.json`, and installs the package from `vendor/gemsforge/`, for example `"@gemsforge/messenger": "file:vendor/gemsforge/gemsforge-messenger-0.1.0.tgz"`.
+- **The token:** the `PROJECTS_TOKEN` secret the metadata sync already uses (classic PAT, `repo` scope). A pull request opened with the built-in token starts no checks.
+- **The release** in GemsForge/ui is tagged `<package>@<version>` and carries two files: the `npm pack` file and its `sha256sum` output. For `@gemsforge/messenger@0.2.0` they are `gemsforge-messenger-0.2.0.tgz` and `gemsforge-messenger-0.2.0.tgz.sha256`. The release text is the changelog.
+
+**Set it up:**
+
+1. **Copy the caller** into the site, in a story branch:
+   ```sh
+   cp templates/package-update/update-messenger.yml ~/GitRepositories/<repo>/.github/workflows/
+   ```
+2. **Edit the `with:` values** if needed: `base-branch`, and `milestone` (the title of an open milestone).
+3. **Merge it**, then try it: Actions → *Update shared messenger* → Run workflow with *dry run* checked. The run summary shows the pull request it would open.
+
+**Example:** a site has messenger 0.1.0 and 0.2.0 is released. The next run opens story 512 and a pull request from `chore/PORT-512-update-gemsforge-messenger`, both titled `chore(deps): PORT-512 update @gemsforge/messenger to 0.2.0`. If 0.3.0 comes out first, the same pull request moves to 0.3.0 and lists both changelogs.
+
+| Situation | What happens |
+| --- | --- |
+| You don't want this version | Close the pull request without merging. That version is skipped. Its story stays open and carries the next version |
+| You changed your mind | Reopen the closed pull request |
+| You pushed a fix to its branch | It is kept. A newer version is added as a new commit, never a force-push |
+| The checksum is wrong or missing | The run fails and nothing is written |
+| The update would change another package the site installs itself | The run fails and names it. Update that package first |
+| The base branch moved and the pull request conflicts | Resolve it on the branch, as for any pull request |
+
+**Limits:**
+
+- **The checksum** catches a damaged or swapped download. It sits on the same release as the file, so it can't prove who made the release.
+- **Generated files** aren't rewritten. A site that generates files from `@gemsforge/ui` or `@gemsforge/tokens` keeps using its own update script for those two.
+- **The schedule** runs only from the site's default branch, and only where GitHub Actions can start jobs.
+
 ## Story template
 
 `.github/ISSUE_TEMPLATE/story.md` is the default **Story** issue template for every repository owned by the `GemsForge` account that has no `.github/ISSUE_TEMPLATE` folder of its own. Repositories under another account or organization (for example client work in `GemsForge-LLC`) don't get it unless that owner has its own public `.github` repository with a copy (GitHub reads it from this public repository's default branch). It is a Markdown template, not an issue form, so its `##` headers match issues created with the `create-github-story.mjs` script.
@@ -172,6 +226,7 @@ Update a repository's protection rules when migrating it, because the old names 
    node --test .github/tests/sync-issue-workflow.test.cjs
    node --test scripts/commit-policy.test.mjs
    node --test scripts/cloudflare/cloudflare.test.mjs
+   node --test scripts/package-update/package-update.test.mjs
    ```
 3. Merge, then move `v1` (or cut `v2` for breaking changes).
 
@@ -215,6 +270,7 @@ A cloud agent session can't use the script: its GitHub path adds the footer back
 | `templates/workflows/` | The caller files every repository uses |
 | `templates/cloudflare-site/` | Opt-in callers for Cloudflare Worker sites |
 | `scripts/cloudflare/` | Deploy-config renderer and smoke check used by the Cloudflare workflows, with tests |
+| `templates/package-update/`, `scripts/package-update/` | Opt-in caller and the script that opens package update pull requests, with tests |
 | `scripts/strip-ai-attribution.py`, `scripts/test_strip_ai_attribution.py` | AI-footer cleanup used by `strip-ai-attribution.yml`, with tests |
 | `labels.json` | Shared label catalog |
 | `.github/ISSUE_TEMPLATE/story.md` | Default Story issue template for every repository |
